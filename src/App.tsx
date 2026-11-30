@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   CheckCircle2,
@@ -8,17 +8,23 @@ import {
   KeyRound,
   Sparkles,
   Loader2,
+  MailWarning,
+  MailCheck,
+  RefreshCw,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  sendEmailVerification,
   updateProfile,
   signOut,
 } from 'firebase/auth';
 import {
   AppState,
+  AppNotification,
   PROJECT_LIMITS,
   Priority,
   Task,
@@ -28,6 +34,10 @@ import {
   isGroupCreator,
   createNewGroup,
   dissolveGroup,
+  updateGroupDetails,
+  leaveGroup,
+  getTransferableMembers,
+  transferGroupCreator,
   addMemberToGroup,
   kickMemberFromGroup,
   createTaskInGroup,
@@ -42,6 +52,9 @@ import {
   deleteTask,
   addResourceToGroup,
   removeResourceFromGroup,
+  buildGroupInviteLink,
+  extractInviteCodeFromSearch,
+  buildUserNotifications,
 } from './utils/projectLogic';
 import {
   StudentAccount,
@@ -56,9 +69,13 @@ import {
   loadOrCreateUserProfile,
   updateUserProfileInFirestore,
   updateUserActiveGroupInFirestore,
+  lookupRegisteredUserByEmail,
   subscribeToUserGroups,
   createGroupInFirestore,
   joinGroupByInviteCodeInFirestore,
+  updateGroupDetailsInFirestore,
+  leaveGroupInFirestore,
+  transferGroupCreatorInFirestore,
   dissolveGroupInFirestore,
   updateGroupMembersInFirestore,
   createTaskInFirestore,
@@ -73,6 +90,9 @@ import { AuthScreen } from './components/AuthScreen';
 import { LeftSidebar, WorkspaceTab } from './components/LeftSidebar';
 import { KanbanBoard } from './components/KanbanBoard';
 import { AmbientBackground } from './components/AmbientBackground';
+import { NotificationsBell } from './components/NotificationsBell';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { AppearanceModal } from './components/AppearanceModal';
 import {
   NewGroupModal,
   JoinGroupByCodeModal,
@@ -83,6 +103,9 @@ import {
   CoordinatorNoteModal,
   TeacherGradeModal,
   DissolveGroupModal,
+  EditGroupModal,
+  LeaveGroupModal,
+  TransferCreatorModal,
   ProfileSetupModal,
 } from './components/Modals';
 
@@ -103,6 +126,7 @@ export default function App() {
     string | null
   >(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [authInitError, setAuthInitError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const preferredGroupIdRef = useRef<string>('');
@@ -113,14 +137,31 @@ export default function App() {
   // Modal states
   const [isNewGroupOpen, setIsNewGroupOpen] = useState(false);
   const [isJoinCodeOpen, setIsJoinCodeOpen] = useState(false);
+  const [pendingJoinCode, setPendingJoinCode] = useState('');
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [newTaskDefaultStatus, setNewTaskDefaultStatus] =
     useState<TaskStatus>('Por Hacer');
   const [isAddResourceOpen, setIsAddResourceOpen] = useState(false);
   const [isDissolveGroupOpen, setIsDissolveGroupOpen] = useState(false);
   const [isDissolvingGroup, setIsDissolvingGroup] = useState(false);
+  const [isEditGroupOpen, setIsEditGroupOpen] = useState(false);
+  const [isLeaveGroupOpen, setIsLeaveGroupOpen] = useState(false);
+  const [isLeavingGroup, setIsLeavingGroup] = useState(false);
+  const [isTransferCreatorOpen, setIsTransferCreatorOpen] = useState(false);
+  const [transferPreselectedUid, setTransferPreselectedUid] = useState<
+    string | undefined
+  >(undefined);
+  const [isTransferringCreator, setIsTransferringCreator] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isProfileRequired, setIsProfileRequired] = useState(false);
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
+
+  // Email verification & in-app notifications state
+  const [isEmailVerified, setIsEmailVerified] = useState(true);
+  const [isSendingVerification, setIsSendingVerification] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
+  const autoJoinAttemptedRef = useRef(false);
 
   // Anti-Paseos Alert / Evidence Modal state
   const [evidenceModalState, setEvidenceModalState] = useState<{
@@ -147,6 +188,21 @@ export default function App() {
     };
   }, []);
 
+  // Capture direct invite link (/?unirse=CODE) before login so it survives auth
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const codeFromUrl = extractInviteCodeFromSearch(window.location.search);
+    if (codeFromUrl) {
+      try {
+        window.sessionStorage.setItem('aj_pending_invite_code', codeFromUrl);
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, []);
+
   const showToast = (msg: string) => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
@@ -157,6 +213,29 @@ export default function App() {
       toastTimerRef.current = null;
     }, 3400);
   };
+
+  // Load persisted read notifications for the signed-in student
+  useEffect(() => {
+    if (!currentStudent?.id) {
+      setReadNotificationIds([]);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(
+        `aj_read_notifs_${currentStudent.id}`
+      );
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setReadNotificationIds(parsed.filter((x) => typeof x === 'string'));
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setReadNotificationIds([]);
+  }, [currentStudent?.id]);
 
   // Listen to Firebase Auth state and load user profile + live Firestore groups
   useEffect(() => {
@@ -177,6 +256,13 @@ export default function App() {
           setIsProfileModalOpen(false);
           setIsProfileRequired(false);
           setIsDissolveGroupOpen(false);
+          setIsEditGroupOpen(false);
+          setIsLeaveGroupOpen(false);
+          setIsTransferCreatorOpen(false);
+          setIsAppearanceOpen(false);
+          setIsEmailVerified(true);
+          setVerificationSent(false);
+          autoJoinAttemptedRef.current = false;
           preferredGroupIdRef.current = '';
           setAuthReady(true);
         }
@@ -184,6 +270,9 @@ export default function App() {
       }
 
       try {
+        setAuthInitError(null);
+        setIsEmailVerified(Boolean(firebaseUser.emailVerified));
+        setVerificationSent(false);
         const regOverride = pendingRegistrationRef.current;
         pendingRegistrationRef.current = null;
         const profile = await loadOrCreateUserProfile(
@@ -231,8 +320,10 @@ export default function App() {
         );
       } catch (err) {
         if (!isCancelled) {
+          const friendly = formatFriendlyFirestoreError(err);
+          setAuthInitError(friendly);
           setAuthReady(true);
-          showToast(formatFriendlyFirestoreError(err));
+          showToast(friendly);
         }
       }
     });
@@ -244,6 +335,80 @@ export default function App() {
     };
   }, []);
 
+  // Auto-join group from direct invite link (/?unirse=CODE) once signed in & synced
+  useEffect(() => {
+    if (!currentStudent || !groupsLoaded || autoJoinAttemptedRef.current) return;
+    let code = '';
+    try {
+      code = window.sessionStorage.getItem('aj_pending_invite_code') || '';
+      if (code) {
+        window.sessionStorage.removeItem('aj_pending_invite_code');
+      }
+    } catch {
+      return;
+    }
+    if (!code) return;
+
+    autoJoinAttemptedRef.current = true;
+    joinGroupByInviteCodeInFirestore(
+      code,
+      currentStudent.id,
+      currentStudent.displayName
+    )
+      .then((res) => {
+        if (res.error) {
+          setPendingJoinCode(code);
+          setIsJoinCodeOpen(true);
+          showToast(res.error);
+          return;
+        }
+        if (res.groupId) {
+          preferredGroupIdRef.current = res.groupId;
+          setSelectedMemberFilter(null);
+          setActiveTab('tareas');
+          setAppState((prev) => ({
+            ...prev,
+            activeGroupId: res.groupId!,
+          }));
+          updateUserActiveGroupInFirestore(
+            currentStudent.id,
+            res.groupId
+          ).catch(() => {});
+        }
+        showToast(
+          `Te uniste automáticamente al grupo "${res.groupName || code}"`
+        );
+      })
+      .catch((err) => {
+        setPendingJoinCode(code);
+        setIsJoinCodeOpen(true);
+        showToast(formatFriendlyFirestoreError(err));
+      });
+  }, [currentStudent, groupsLoaded]);
+
+  const notifications = useMemo(() => {
+    if (!currentStudent) return [];
+    return buildUserNotifications(appState.groups, currentStudent);
+  }, [appState.groups, currentStudent]);
+
+  const readNotificationSet = useMemo(
+    () => new Set(readNotificationIds),
+    [readNotificationIds]
+  );
+
+  const persistReadNotifications = (nextIds: string[]) => {
+    setReadNotificationIds(nextIds);
+    if (!currentStudent?.id) return;
+    try {
+      window.localStorage.setItem(
+        `aj_read_notifs_${currentStudent.id}`,
+        JSON.stringify(nextIds.slice(-150))
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const mapFirebaseAuthError = (error: unknown): string => {
     const code =
       typeof error === 'object' && error !== null && 'code' in error
@@ -252,6 +417,11 @@ export default function App() {
     const msg = error instanceof Error ? error.message : String(error);
     const combined = `${code} ${msg}`;
 
+    if (combined.includes('auth/unauthorized-domain')) {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : 'este dominio';
+      return `El dominio "${host}" aún no está autorizado en Firebase Console (Authentication → Settings → Authorized domains). Agrégalo para usar Google o inicia sesión con correo y contraseña.`;
+    }
     if (combined.includes('auth/operation-not-allowed')) {
       return 'El inicio con correo y contraseña aún no está activado en Firebase Console. Habilita "Correo electrónico/contraseña" en Authentication → Sign-in method.';
     }
@@ -274,27 +444,47 @@ export default function App() {
     if (combined.includes('auth/too-many-requests')) {
       return 'Demasiados intentos seguidos. Espera unos minutos e intenta de nuevo.';
     }
+    if (combined.includes('auth/network-request-failed')) {
+      return 'No hay conexión con el servidor de autenticación. Verifica tu internet e intenta nuevamente.';
+    }
     return 'No se pudo completar la autenticación en este momento. Intenta de nuevo.';
   };
 
   const handleGoogleSignIn = async (): Promise<{ error?: string }> => {
+    setAuthInitError(null);
     try {
       await signInWithPopup(auth, googleProvider);
       return {};
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: string }).code || '')
+          : '';
       const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes('auth/popup-closed-by-user')) {
+      const combined = `${code} ${msg}`;
+      if (
+        combined.includes('auth/popup-closed-by-user') ||
+        combined.includes('auth/cancelled-popup-request')
+      ) {
         return { error: 'Cerraste la ventana de Google antes de terminar.' };
       }
-      if (msg.includes('auth/popup-blocked')) {
+      if (combined.includes('auth/popup-blocked')) {
         return {
           error:
-            'Tu navegador bloqueó la ventana emergente de Google. Permite ventanas emergentes e intenta otra vez.',
+            'Tu navegador bloqueó la ventana emergente de Google. Permite ventanas emergentes o entra con correo y contraseña.',
+        };
+      }
+      if (combined.includes('auth/unauthorized-domain')) {
+        return { error: mapFirebaseAuthError(error) };
+      }
+      if (combined.includes('auth/operation-not-supported-in-this-environment')) {
+        return {
+          error:
+            'Este navegador embebido no soporta la ventana emergente de Google. Ábrelo en Chrome/Safari o usa correo y contraseña.',
         };
       }
       return {
-        error:
-          'No se pudo iniciar sesión con Google en este momento. Intenta de nuevo.',
+        error: mapFirebaseAuthError(error),
       };
     }
   };
@@ -303,6 +493,7 @@ export default function App() {
     email: string;
     password: string;
   }): Promise<{ error?: string }> => {
+    setAuthInitError(null);
     try {
       await signInWithEmailAndPassword(
         auth,
@@ -322,6 +513,7 @@ export default function App() {
     sectionLetter: SectionOption;
     password: string;
   }): Promise<{ error?: string }> => {
+    setAuthInitError(null);
     const cleanName = payload.displayName.trim().slice(0, 80);
     pendingRegistrationRef.current = {
       displayName: cleanName,
@@ -337,9 +529,53 @@ export default function App() {
       if (cleanName) {
         updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
       }
+      sendEmailVerification(cred.user).catch(() => {});
       return {};
     } catch (error) {
       pendingRegistrationRef.current = null;
+      return { error: mapFirebaseAuthError(error) };
+    }
+  };
+
+  const handleSendVerificationEmail = async () => {
+    if (!auth.currentUser || isSendingVerification) return;
+    setIsSendingVerification(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setVerificationSent(true);
+      showToast(
+        `Correo de verificación enviado a ${auth.currentUser.email || 'tu correo'}`
+      );
+    } catch (err) {
+      showToast(mapFirebaseAuthError(err));
+    } finally {
+      setIsSendingVerification(false);
+    }
+  };
+
+  const handleRefreshEmailVerification = async () => {
+    if (!auth.currentUser) return;
+    try {
+      await auth.currentUser.reload();
+      const verifiedNow = Boolean(auth.currentUser.emailVerified);
+      setIsEmailVerified(verifiedNow);
+      showToast(
+        verifiedNow
+          ? '¡Correo verificado correctamente!'
+          : 'Aún no aparece verificado. Revisa tu bandeja de entrada o carpeta de spam.'
+      );
+    } catch {
+      showToast('No se pudo comprobar tu estado en este momento.');
+    }
+  };
+
+  const handlePasswordReset = async (
+    email: string
+  ): Promise<{ error?: string }> => {
+    try {
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+      return {};
+    } catch (error) {
       return { error: mapFirebaseAuthError(error) };
     }
   };
@@ -351,6 +587,7 @@ export default function App() {
     setSelectedMemberFilter(null);
     setIsMobileMenuOpen(false);
     setIsDissolveGroupOpen(false);
+    setIsAppearanceOpen(false);
     setActiveTab('tareas');
   };
 
@@ -382,11 +619,11 @@ export default function App() {
   // Loading splash while Firebase Auth resolves
   if (!authReady) {
     return (
-      <div className="min-h-screen w-full bg-[#0B0F17] text-slate-100 flex items-center justify-center p-6 relative isolate">
+      <div className="min-h-screen w-full bg-[var(--app-canvas)] text-[var(--app-text)] flex items-center justify-center p-6 relative isolate transition-colors">
         <AmbientBackground />
         <div className="flex flex-col items-center gap-3 text-center">
-          <Loader2 className="w-7 h-7 text-sky-400 animate-spin" />
-          <p className="font-display text-sm font-semibold text-slate-200">
+          <Loader2 className="w-7 h-7 text-[var(--accent-primary)] animate-spin" />
+          <p className="font-display text-sm font-semibold text-[var(--app-text-secondary)]">
             Cargando tu espacio colaborativo...
           </p>
         </div>
@@ -397,11 +634,16 @@ export default function App() {
   // Show clean Production Auth Screen if no user is signed in
   if (!currentStudent) {
     return (
-      <AuthScreen
-        onGoogleSignIn={handleGoogleSignIn}
-        onEmailSignIn={handleEmailSignIn}
-        onEmailRegister={handleEmailRegister}
-      />
+      <>
+        <OfflineIndicator />
+        <AuthScreen
+          externalError={authInitError}
+          onGoogleSignIn={handleGoogleSignIn}
+          onEmailSignIn={handleEmailSignIn}
+          onEmailRegister={handleEmailRegister}
+          onPasswordReset={handlePasswordReset}
+        />
+      </>
     );
   }
 
@@ -445,6 +687,7 @@ export default function App() {
     name: string;
     course: string;
     members: string[];
+    memberIds?: string[];
     coverUrl?: string;
   }) => {
     setSelectedMemberFilter(null);
@@ -457,9 +700,14 @@ export default function App() {
       ? payload.members
       : [currentStudent.displayName, ...payload.members];
 
+    const memberIdsWithCreator = Array.from(
+      new Set([currentStudent.id, ...(payload.memberIds || [])])
+    );
+
     const computedState = createNewGroup(appState, {
       ...payload,
       members: membersWithStudent,
+      memberIds: memberIdsWithCreator,
       creatorId: currentStudent.id,
       creatorName: currentStudent.displayName,
     });
@@ -553,6 +801,111 @@ export default function App() {
     }
   };
 
+  const handleSaveGroupDetails = async (payload: {
+    name: string;
+    course: string;
+    coverUrl: string;
+  }): Promise<{ error?: string }> => {
+    if (!activeGroup) return { error: 'Grupo no encontrado.' };
+    const result = updateGroupDetails(appState, activeGroup.id, payload, actor);
+    if (result.error) {
+      return { error: result.error };
+    }
+    const updatedGroup = result.state.groups.find(
+      (g) => g.id === activeGroup.id
+    );
+    if (!updatedGroup) return { error: 'Grupo no encontrado.' };
+
+    try {
+      await updateGroupDetailsInFirestore(
+        activeGroup,
+        payload,
+        updatedGroup.activityLog || []
+      );
+      setAppState(result.state);
+      showToast(`Datos del grupo "${updatedGroup.name}" actualizados`);
+      return {};
+    } catch (err) {
+      return { error: formatFriendlyFirestoreError(err) };
+    }
+  };
+
+  const handleConfirmLeaveActiveGroup = async () => {
+    if (!activeGroup) return;
+    const targetGroup = activeGroup;
+    const result = leaveGroup(appState, targetGroup.id, actor);
+    if (result.error || !result.updatedGroup) {
+      showToast(result.error || 'No se pudo salir del grupo.');
+      setIsLeaveGroupOpen(false);
+      return;
+    }
+
+    setIsLeavingGroup(true);
+    try {
+      await leaveGroupInFirestore(
+        targetGroup.id,
+        result.nextMembers || result.updatedGroup.members,
+        result.nextMemberIds || result.updatedGroup.memberIds || [],
+        result.updatedGroup.activityLog || []
+      );
+      const nextActiveId = result.state.activeGroupId;
+      preferredGroupIdRef.current = nextActiveId;
+      setAppState(result.state);
+      setSelectedMemberFilter(null);
+      setActiveTab('tareas');
+      setIsLeaveGroupOpen(false);
+      updateUserActiveGroupInFirestore(currentStudent.id, nextActiveId).catch(
+        () => {}
+      );
+      showToast(`Saliste del grupo "${targetGroup.name}"`);
+    } catch (err) {
+      showToast(formatFriendlyFirestoreError(err));
+    } finally {
+      setIsLeavingGroup(false);
+    }
+  };
+
+  const handleConfirmTransferCreator = async (target: {
+    uid: string;
+    displayName: string;
+  }) => {
+    if (!activeGroup) return;
+    const result = transferGroupCreator(
+      appState,
+      activeGroup.id,
+      target,
+      actor
+    );
+    if (result.error) {
+      showToast(result.error);
+      setIsTransferCreatorOpen(false);
+      return;
+    }
+    const updatedGroup = result.state.groups.find(
+      (g) => g.id === activeGroup.id
+    );
+    if (!updatedGroup) return;
+
+    setIsTransferringCreator(true);
+    try {
+      await transferGroupCreatorInFirestore(
+        activeGroup,
+        target.uid,
+        target.displayName,
+        updatedGroup.activityLog || []
+      );
+      setAppState(result.state);
+      setIsTransferCreatorOpen(false);
+      showToast(
+        `${target.displayName} ahora es el nuevo creador del grupo "${activeGroup.name}"`
+      );
+    } catch (err) {
+      showToast(formatFriendlyFirestoreError(err));
+    } finally {
+      setIsTransferringCreator(false);
+    }
+  };
+
   const handleCopyInviteCode = (code: string) => {
     try {
       navigator.clipboard?.writeText(code);
@@ -562,46 +915,125 @@ export default function App() {
     showToast(`Código ${code} copiado para compartir con tu equipo`);
   };
 
-  const handleAddMemberToActiveGroup = (memberName: string) => {
-    if (!activeGroup) return;
-    if (!isActiveGroupCreator) {
-      showToast('Solo el creador del grupo puede agregar integrantes');
-      return;
+  const handleCopyInviteLink = async (code: string) => {
+    const inviteUrl = buildGroupInviteLink(code, window.location.origin);
+    const shareTitle = activeGroup
+      ? `Únete a ${activeGroup.name} en Actividades Juntos`
+      : 'Únete a nuestro grupo en Actividades Juntos';
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches
+      ) {
+        await navigator.share({
+          title: shareTitle,
+          text: `Únete a nuestro grupo de trabajo con este enlace (código ${code}):`,
+          url: inviteUrl,
+        });
+        return;
+      }
+    } catch {
+      // User cancelled native share or unsupported; fall back to clipboard
     }
-    const cleanName = memberName
-      .trim()
-      .slice(0, PROJECT_LIMITS.MEMBER_NAME_MAX);
-    if (!cleanName) return;
-    if (
-      activeGroup.members.some(
-        (m) => m.toLowerCase() === cleanName.toLowerCase()
-      )
-    ) {
-      showToast(`"${cleanName}" ya forma parte del grupo`);
-      return;
+    try {
+      await navigator.clipboard?.writeText(inviteUrl);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+    showToast(`Enlace directo del grupo (${code}) copiado para compartir`);
+  };
+
+  const handleAddMemberByEmail = async (
+    email: string
+  ): Promise<{ error?: string }> => {
+    if (!activeGroup) return { error: 'Grupo no encontrado.' };
+    if (!isActiveGroupCreator) {
+      return { error: 'Solo el creador del grupo puede agregar integrantes.' };
     }
     if (activeGroup.members.length >= PROJECT_LIMITS.MAX_MEMBERS_PER_GROUP) {
-      showToast(
-        `Límite alcanzado: máximo ${PROJECT_LIMITS.MAX_MEMBERS_PER_GROUP} integrantes por grupo`
-      );
-      return;
+      return {
+        error: `Límite alcanzado: máximo ${PROJECT_LIMITS.MAX_MEMBERS_PER_GROUP} integrantes por grupo.`,
+      };
     }
-    const nextState = addMemberToGroup(appState, activeGroup.id, cleanName, actor);
-    const updatedGroup = nextState.groups.find((g) => g.id === activeGroup.id);
-    if (!updatedGroup) return;
 
-    setAppState(nextState);
-    const memberIds =
-      updatedGroup.memberIds && updatedGroup.memberIds.length > 0
-        ? updatedGroup.memberIds
-        : [activeGroup.creatorId || currentStudent.id];
-    updateGroupMembersInFirestore(
+    const lookup = await lookupRegisteredUserByEmail(email);
+    if (lookup.error || !lookup.user) {
+      return {
+        error:
+          lookup.error ||
+          'No encontramos ninguna cuenta registrada con ese correo.',
+      };
+    }
+
+    const { uid: foundUid, displayName: foundName } = lookup.user;
+    if (foundUid === currentStudent.id) {
+      return { error: 'Ya formas parte de este grupo como creador.' };
+    }
+    if (
+      (activeGroup.memberIds || []).includes(foundUid) ||
+      activeGroup.members.some(
+        (m) => m.trim().toLowerCase() === foundName.trim().toLowerCase()
+      )
+    ) {
+      return { error: `"${foundName}" ya forma parte de este grupo.` };
+    }
+
+    const nextState = addMemberToGroup(
+      appState,
       activeGroup.id,
-      updatedGroup.members,
-      memberIds,
-      updatedGroup.activityLog || []
-    ).catch((err) => showToast(formatFriendlyFirestoreError(err)));
-    showToast(`${cleanName} fue añadido(a) al equipo`);
+      foundName,
+      actor
+    );
+    const updatedGroup = nextState.groups.find((g) => g.id === activeGroup.id);
+    if (!updatedGroup) return { error: 'No se pudo actualizar el grupo.' };
+
+    const nextMemberIds = Array.from(
+      new Set([
+        ...(activeGroup.memberIds && activeGroup.memberIds.length > 0
+          ? activeGroup.memberIds
+          : [activeGroup.creatorId || currentStudent.id]),
+        foundUid,
+      ])
+    );
+
+    const stateWithUid: AppState = {
+      ...nextState,
+      groups: nextState.groups.map((g) =>
+        g.id === activeGroup.id ? { ...g, memberIds: nextMemberIds } : g
+      ),
+    };
+
+    try {
+      await updateGroupMembersInFirestore(
+        activeGroup.id,
+        updatedGroup.members,
+        nextMemberIds,
+        updatedGroup.activityLog || []
+      );
+      setAppState(stateWithUid);
+      showToast(`${foundName} (cuenta verificada) fue añadido(a) al equipo`);
+      return {};
+    } catch (err) {
+      return { error: formatFriendlyFirestoreError(err) };
+    }
+  };
+
+  const handleMarkAllNotificationsRead = () => {
+    const allIds = Array.from(
+      new Set([...readNotificationIds, ...notifications.map((n) => n.id)])
+    );
+    persistReadNotifications(allIds);
+  };
+
+  const handleSelectNotification = (notif: AppNotification) => {
+    if (!readNotificationSet.has(notif.id)) {
+      persistReadNotifications([...readNotificationIds, notif.id]);
+    }
+    if (notif.groupId && notif.groupId !== appState.activeGroupId) {
+      handleSelectGroup(notif.groupId);
+    }
+    setActiveTab(notif.targetTab);
   };
 
   const handleKickMember = (memberName: string) => {
@@ -1023,16 +1455,33 @@ export default function App() {
     recursos: 'Recursos Fijos',
   };
 
+  const showEmailVerificationBanner =
+    currentStudent.authProvider === 'student-account' &&
+    Boolean(auth.currentUser) &&
+    !isEmailVerified;
+
+  const notificationsBellElement = (
+    <NotificationsBell
+      notifications={notifications}
+      readIds={readNotificationSet}
+      onMarkAllRead={handleMarkAllNotificationsRead}
+      onSelectNotification={handleSelectNotification}
+    />
+  );
+
   return (
-    <div className="min-h-screen lg:h-screen w-full bg-[#0B0F17] text-slate-100 flex flex-col lg:flex-row overflow-x-hidden lg:overflow-hidden relative isolate">
+    <div className="min-h-screen lg:h-screen w-full bg-[var(--app-canvas)] text-[var(--app-text)] flex flex-col lg:flex-row overflow-x-hidden lg:overflow-hidden relative isolate transition-colors">
+      {/* Indicador de estado sin conexión (PWA) */}
+      <OfflineIndicator />
+
       {/* Fondo Sutil con Gradiente Animado y Partículas Flotantes */}
       <AmbientBackground />
 
-      {/* Barra Superior Compacta en Celular (3 rayitas · Grupo activo · Acción rápida) */}
+      {/* Barra Superior Compacta en Celular (3 rayitas · Grupo activo · Avisos · Acción rápida) */}
       <header
         aria-label="Barra superior móvil"
         data-testid="mobile-top-bar"
-        className="lg:hidden sticky top-0 z-30 h-14 px-3 bg-[#0D1320]/95 backdrop-blur-xl border-b border-slate-800/90 flex items-center justify-between gap-2 shrink-0"
+        className="lg:hidden sticky top-0 z-30 h-14 px-3 bg-[var(--app-sidebar)]/95 backdrop-blur-xl border-b border-[var(--app-border)] flex items-center justify-between gap-2 shrink-0"
       >
         <button
           type="button"
@@ -1040,7 +1489,7 @@ export default function App() {
           aria-label="Abrir menú de navegación"
           aria-expanded={isMobileMenuOpen}
           data-testid="mobile-menu-trigger"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-slate-100 border border-slate-700/80 transition-colors cursor-pointer shrink-0 active:scale-95"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--card-radius)] bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] text-[var(--app-text)] border border-[var(--app-border-strong)] transition-colors cursor-pointer shrink-0 active:scale-95"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -1048,46 +1497,50 @@ export default function App() {
         <div className="min-w-0 flex-1 text-left px-1">
           <span
             data-testid="mobile-header-group-name"
-            className="font-display text-sm font-bold text-white block truncate leading-tight"
+            className="font-display text-sm font-bold text-[var(--app-text)] block truncate leading-tight"
           >
             {activeGroup ? activeGroup.name : 'Actividades Juntos'}
           </span>
-          <span className="text-[11px] text-sky-300/90 block truncate leading-tight mt-0.5">
+          <span className="text-[11px] text-[var(--accent-text)] block truncate leading-tight mt-0.5">
             {activeGroup ? activeTabLabel[activeTab] : 'Sin grupos todavía'}
           </span>
         </div>
 
-        {!activeGroup ? (
-          <button
-            type="button"
-            onClick={() => setIsNewGroupOpen(true)}
-            data-testid="mobile-quick-action-btn"
-            className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Nuevo Grupo</span>
-          </button>
-        ) : activeTab === 'recursos' ? (
-          <button
-            type="button"
-            onClick={() => setIsAddResourceOpen(true)}
-            data-testid="mobile-quick-action-btn"
-            className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Enlace</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => handleOpenNewTaskModal('Por Hacer')}
-            data-testid="mobile-quick-action-btn"
-            className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Nueva Tarea</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {appState.groups.length > 0 && notificationsBellElement}
+
+          {!activeGroup ? (
+            <button
+              type="button"
+              onClick={() => setIsNewGroupOpen(true)}
+              data-testid="mobile-quick-action-btn"
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Nuevo Grupo</span>
+            </button>
+          ) : activeTab === 'recursos' ? (
+            <button
+              type="button"
+              onClick={() => setIsAddResourceOpen(true)}
+              data-testid="mobile-quick-action-btn"
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Enlace</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleOpenNewTaskModal('Por Hacer')}
+              data-testid="mobile-quick-action-btn"
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Tarea</span>
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Barra Lateral Izquierda (Fija en escritorio · Menú deslizable de 3 rayitas en celular) */}
@@ -1108,97 +1561,152 @@ export default function App() {
           setIsProfileRequired(false);
           setIsProfileModalOpen(true);
         }}
+        onOpenAppearanceModal={() => setIsAppearanceOpen(true)}
         onLogout={handleLogout}
       />
 
-      {/* Área Principal: Estado Vacío Limpio o Tablero Colaborativo */}
-      {!groupsLoaded ? (
-        <main className="flex-1 flex items-center justify-center p-6">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <Loader2 className="w-6 h-6 text-sky-400 animate-spin" />
-            <p className="text-xs text-slate-400">
-              Sincronizando tus grupos en la nube...
-            </p>
-          </div>
-        </main>
-      ) : !activeGroup ? (
-        <main
-          data-testid="empty-workspace-state"
-          className="flex-1 flex items-center justify-center p-6 sm:p-10 overflow-y-auto"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-            className="w-full max-w-lg rounded-2xl bg-[#111827]/90 backdrop-blur-md border border-slate-800/90 p-6 sm:p-8 text-center space-y-6 shadow-2xl"
+      {/* Columna Principal: Banner opcional de verificación + Tablero o Estado Vacío */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative z-10">
+        {showEmailVerificationBanner && (
+          <div
+            data-testid="email-verification-banner"
+            className="px-4 py-2.5 bg-amber-500/12 border-b border-amber-500/35 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
           >
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center">
-              <Sparkles className="w-7 h-7 text-sky-400" />
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200 min-w-0">
+              {verificationSent ? (
+                <MailCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <MailWarning className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              )}
+              <span className="leading-snug">
+                {verificationSent
+                  ? 'Te enviamos un enlace de verificación. Ábrelo desde tu correo y luego pulsa "Ya verifiqué".'
+                  : 'Verifica tu correo electrónico para proteger tu cuenta y facilitar la recuperación de contraseña.'}
+              </span>
             </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isSendingVerification}
+                onClick={handleSendVerificationEmail}
+                data-testid="send-email-verification-btn"
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {isSendingVerification
+                  ? 'Enviando...'
+                  : verificationSent
+                  ? 'Reenviar correo'
+                  : 'Enviar verificación'}
+              </button>
+              <button
+                type="button"
+                onClick={handleRefreshEmailVerification}
+                data-testid="check-email-verification-btn"
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] text-[var(--app-text)] border border-[var(--app-border-strong)] font-medium text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Ya verifiqué</span>
+              </button>
+            </div>
+          </div>
+        )}
 
-            <div className="space-y-2">
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                ¡Hola, {currentStudent.displayName}!
-              </h1>
-              <p className="text-sm text-slate-400 leading-relaxed max-w-md mx-auto">
-                Aún no perteneces a ningún grupo de trabajo. Crea uno nuevo como
-                coordinador o únete usando el código que te compartió tu equipo.
+        {!groupsLoaded ? (
+          <main className="flex-1 flex items-center justify-center p-6">
+            <div className="flex flex-col items-center gap-3 text-center">
+              <Loader2 className="w-6 h-6 text-[var(--accent-primary)] animate-spin" />
+              <p className="text-xs text-[var(--app-text-muted)]">
+                Sincronizando tus grupos en la nube...
               </p>
             </div>
+          </main>
+        ) : !activeGroup ? (
+          <main
+            data-testid="empty-workspace-state"
+            className="flex-1 flex items-center justify-center p-6 sm:p-10 overflow-y-auto"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25 }}
+              className="w-full max-w-lg rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)]/95 backdrop-blur-md border border-[var(--app-border)] p-6 sm:p-8 text-center space-y-6 shadow-2xl"
+            >
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center">
+                <Sparkles className="w-7 h-7 text-[var(--accent-text)]" />
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setIsNewGroupOpen(true)}
-                data-testid="empty-create-group-btn"
-                className="min-h-[48px] px-4 py-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
-              >
-                <FolderPlus className="w-4 h-4" />
-                <span>Crear mi primer grupo</span>
-              </button>
+              <div className="space-y-2">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--app-text)] tracking-tight">
+                  ¡Hola, {currentStudent.displayName}!
+                </h1>
+                <p className="text-sm text-[var(--app-text-muted)] leading-relaxed max-w-md mx-auto">
+                  Aún no perteneces a ningún grupo de trabajo. Crea uno nuevo como
+                  coordinador o únete usando el código que te compartió tu equipo.
+                </p>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setIsJoinCodeOpen(true)}
-                data-testid="empty-join-code-btn"
-                className="min-h-[48px] px-4 py-3 rounded-xl bg-[#0B0F17] hover:bg-slate-800/80 border border-slate-700 hover:border-sky-500/50 text-slate-100 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
-              >
-                <KeyRound className="w-4 h-4 text-sky-400" />
-                <span>Unirme con código</span>
-              </button>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsNewGroupOpen(true)}
+                  data-testid="empty-create-group-btn"
+                  className="min-h-[48px] px-4 py-3 rounded-[var(--card-radius)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-on-primary)] font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  <span>Crear mi primer grupo</span>
+                </button>
 
-            <p className="text-[11px] text-slate-500">
-              Todos tus grupos, tareas y evidencias se sincronizan en tiempo real
-              con tus compañeros.
-            </p>
-          </motion.div>
-        </main>
-      ) : (
-        <KanbanBoard
-          currentStudent={currentStudent}
-          activeGroup={activeGroup}
-          activeTab={activeTab}
-          selectedMemberFilter={selectedMemberFilter}
-          onSelectTab={setActiveTab}
-          onSelectMemberFilter={setSelectedMemberFilter}
-          onOpenNewTaskModal={handleOpenNewTaskModal}
-          onOpenAddResourceModal={() => setIsAddResourceOpen(true)}
-          onAttemptStatusChange={handleAttemptStatusChange}
-          onOpenAttachEvidenceModal={handleOpenAttachEvidenceModal}
-          onOpenEditTaskModal={(task) => setEditingTaskId(task.id)}
-          onOpenCoordinatorNoteModal={(task) => setNoteModalTaskId(task.id)}
-          onOpenTeacherGradeModal={(task) => setGradeModalTaskId(task.id)}
-          onToggleSubtask={handleToggleSubtask}
-          onAddSubtask={handleAddSubtask}
-          onDeleteTask={handleDeleteTask}
-          onDeleteResource={handleDeleteResource}
-          onAddMemberToActiveGroup={handleAddMemberToActiveGroup}
-          onKickMember={handleKickMember}
-          onCopyInviteCode={handleCopyInviteCode}
-          onOpenDissolveGroupModal={() => setIsDissolveGroupOpen(true)}
-        />
-      )}
+                <button
+                  type="button"
+                  onClick={() => setIsJoinCodeOpen(true)}
+                  data-testid="empty-join-code-btn"
+                  className="min-h-[48px] px-4 py-3 rounded-[var(--card-radius)] bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border-strong)] hover:border-[var(--accent-border)] text-[var(--app-text)] font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                >
+                  <KeyRound className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>Unirme con código</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[var(--app-text-muted)]">
+                Todos tus grupos, tareas y evidencias se sincronizan en tiempo real
+                con tus compañeros.
+              </p>
+            </motion.div>
+          </main>
+        ) : (
+          <KanbanBoard
+            currentStudent={currentStudent}
+            activeGroup={activeGroup}
+            activeTab={activeTab}
+            selectedMemberFilter={selectedMemberFilter}
+            notificationsSlot={notificationsBellElement}
+            onSelectTab={setActiveTab}
+            onSelectMemberFilter={setSelectedMemberFilter}
+            onOpenNewTaskModal={handleOpenNewTaskModal}
+            onOpenAddResourceModal={() => setIsAddResourceOpen(true)}
+            onAttemptStatusChange={handleAttemptStatusChange}
+            onOpenAttachEvidenceModal={handleOpenAttachEvidenceModal}
+            onOpenEditTaskModal={(task) => setEditingTaskId(task.id)}
+            onOpenCoordinatorNoteModal={(task) => setNoteModalTaskId(task.id)}
+            onOpenTeacherGradeModal={(task) => setGradeModalTaskId(task.id)}
+            onToggleSubtask={handleToggleSubtask}
+            onAddSubtask={handleAddSubtask}
+            onDeleteTask={handleDeleteTask}
+            onDeleteResource={handleDeleteResource}
+            onAddMemberByEmail={handleAddMemberByEmail}
+            onKickMember={handleKickMember}
+            onCopyInviteCode={handleCopyInviteCode}
+            onCopyInviteLink={handleCopyInviteLink}
+            onOpenEditGroupModal={() => setIsEditGroupOpen(true)}
+            onOpenLeaveGroupModal={() => setIsLeaveGroupOpen(true)}
+            onOpenTransferCreatorModal={(uid) => {
+              setTransferPreselectedUid(uid);
+              setIsTransferCreatorOpen(true);
+            }}
+            onOpenDissolveGroupModal={() => setIsDissolveGroupOpen(true)}
+          />
+        )}
+      </div>
 
       {/* Notificación Flotante Animada (Toast) */}
       <AnimatePresence>
@@ -1209,25 +1717,37 @@ export default function App() {
             exit={{ opacity: 0, y: 12, scale: 0.95 }}
             transition={{ duration: 0.2 }}
             role="status"
-            className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 z-40 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#162238] border border-sky-400/40 text-xs font-medium text-slate-100 shadow-xl"
+            className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 z-40 flex items-center gap-2.5 px-4 py-2.5 rounded-[var(--card-radius)] bg-[var(--app-surface-elevated)] border border-[var(--accent-border)] text-xs font-medium text-[var(--app-text)] shadow-xl"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{toastMessage}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Modales Globales */}
+      <AppearanceModal
+        isOpen={isAppearanceOpen}
+        studentName={currentStudent.displayName}
+        onClose={() => setIsAppearanceOpen(false)}
+      />
+
       <NewGroupModal
         isOpen={isNewGroupOpen}
         creatorName={currentStudent.displayName}
+        creatorId={currentStudent.id}
         onClose={() => setIsNewGroupOpen(false)}
+        onLookupMemberByEmail={lookupRegisteredUserByEmail}
         onCreateGroup={handleCreateGroup}
       />
 
       <JoinGroupByCodeModal
         isOpen={isJoinCodeOpen}
-        onClose={() => setIsJoinCodeOpen(false)}
+        initialCode={pendingJoinCode}
+        onClose={() => {
+          setIsJoinCodeOpen(false);
+          setPendingJoinCode('');
+        }}
         onJoinGroupByCode={handleJoinGroupByCode}
       />
 
@@ -1292,6 +1812,31 @@ export default function App() {
             task={gradeModalTask}
             onClose={() => setGradeModalTaskId(null)}
             onSaveGrade={handleSaveTeacherGrade}
+          />
+
+          <EditGroupModal
+            isOpen={isEditGroupOpen}
+            group={activeGroup}
+            onClose={() => setIsEditGroupOpen(false)}
+            onSaveGroupDetails={handleSaveGroupDetails}
+          />
+
+          <LeaveGroupModal
+            isOpen={isLeaveGroupOpen}
+            groupName={activeGroup.name}
+            isLeaving={isLeavingGroup}
+            onClose={() => setIsLeaveGroupOpen(false)}
+            onConfirmLeave={handleConfirmLeaveActiveGroup}
+          />
+
+          <TransferCreatorModal
+            isOpen={isTransferCreatorOpen}
+            groupName={activeGroup.name}
+            eligibleMembers={getTransferableMembers(activeGroup)}
+            preselectedUid={transferPreselectedUid}
+            isTransferring={isTransferringCreator}
+            onClose={() => setIsTransferCreatorOpen(false)}
+            onConfirmTransfer={handleConfirmTransferCreator}
           />
 
           <DissolveGroupModal

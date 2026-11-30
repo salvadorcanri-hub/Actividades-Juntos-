@@ -27,6 +27,7 @@ interface SimRequest {
 
 const ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
 const INVITE_CODE_REGEX = /^[A-Z0-9\-]+$/;
+const EMAIL_HASH_REGEX = /^[a-f0-9]{64}$/;
 const SAFE_HTTP_URL_REGEX = /^https?:\/\/[^\s]+$/;
 const SAFE_COVER_REGEX = /^(\/|https?:\/\/)[^\s]+$/;
 
@@ -36,6 +37,10 @@ function isValidId(id: string): boolean {
 
 function isValidInviteCode(code: string): boolean {
   return typeof code === 'string' && code.length >= 3 && code.length <= 12 && INVITE_CODE_REGEX.test(code);
+}
+
+function isValidEmailHash(hash: string): boolean {
+  return typeof hash === 'string' && hash.length === 64 && EMAIL_HASH_REGEX.test(hash);
 }
 
 function affectedKeys(
@@ -116,14 +121,41 @@ function evaluateRule(req: SimRequest): 'ALLOW' | 'PERMISSION_DENIED' {
     return 'PERMISSION_DENIED';
   }
 
+  // 1B. /userDirectory/{emailHash}
+  if (segments[0] === 'userDirectory') {
+    if (req.op === 'list' || req.op === 'delete') return 'PERMISSION_DENIED';
+    const hash = segments[1] || '';
+    if (!isValidEmailHash(hash)) return 'PERMISSION_DENIED';
+    if (req.op === 'get') return 'ALLOW';
+    const data = req.incoming || {};
+    const allowed = ['uid', 'displayName', 'gradeCourse', 'createdAt', 'updatedAt'];
+    const keys = Object.keys(data);
+    if (keys.length !== allowed.length || !allowed.every((k) => keys.includes(k))) {
+      return 'PERMISSION_DENIED';
+    }
+    if (data.updatedAt !== req.requestTime) return 'PERMISSION_DENIED';
+    if (req.op === 'create') {
+      return data.uid === uid && data.createdAt === req.requestTime ? 'ALLOW' : 'PERMISSION_DENIED';
+    }
+    if (req.op === 'update' && req.existing) {
+      if (req.existing.uid !== uid || data.uid !== uid || data.createdAt !== req.existing.createdAt) {
+        return 'PERMISSION_DENIED';
+      }
+      return 'ALLOW';
+    }
+    return 'PERMISSION_DENIED';
+  }
+
   // 2. /groupInvites/{inviteCode}
   if (segments[0] === 'groupInvites') {
-    if (req.op === 'list' || req.op === 'update') return 'PERMISSION_DENIED';
+    if (req.op === 'list') return 'PERMISSION_DENIED';
     const code = segments[1] || '';
     if (!isValidInviteCode(code)) return 'PERMISSION_DENIED';
     if (req.op === 'get') return 'ALLOW';
     if (req.op === 'delete') {
-      return req.existing?.creatorId === uid ? 'ALLOW' : 'PERMISSION_DENIED';
+      return req.existing?.creatorId === uid || req.parentGroup?.creatorId === uid
+        ? 'ALLOW'
+        : 'PERMISSION_DENIED';
     }
     return 'PERMISSION_DENIED';
   }
@@ -182,24 +214,44 @@ function evaluateRule(req: SimRequest): 'ALLOW' | 'PERMISSION_DENIED' {
 
       if (req.op === 'update' && req.existing) {
         if (
-          data.creatorId !== req.existing.creatorId ||
-          data.creatorName !== req.existing.creatorName ||
           data.inviteCode !== req.existing.inviteCode ||
           data.createdAt !== req.existing.createdAt
         ) {
           return 'PERMISSION_DENIED';
         }
         const changed = affectedKeys(data, req.existing);
-        if (req.existing.creatorId === uid) {
+        const oldMemberIds = Array.isArray(req.existing.memberIds) ? req.existing.memberIds : [];
+        const oldMembers = Array.isArray(req.existing.members) ? req.existing.members : [];
+        const newMembers = Array.isArray(data.members) ? data.members : [];
+
+        // Action 1A: Creator edits info / members
+        if (
+          req.existing.creatorId === uid &&
+          data.creatorId === req.existing.creatorId &&
+          data.creatorName === req.existing.creatorName
+        ) {
           const ok = changed.every((k) =>
             ['name', 'course', 'coverUrl', 'memberIds', 'members', 'activityLog', 'updatedAt'].includes(k)
           );
           return ok ? 'ALLOW' : 'PERMISSION_DENIED';
         }
-        const oldMemberIds = Array.isArray(req.existing.memberIds) ? req.existing.memberIds : [];
-        const oldMembers = Array.isArray(req.existing.members) ? req.existing.members : [];
-        const newMembers = Array.isArray(data.members) ? data.members : [];
-        // Self-join via invite code
+        // Action 1B: Creator transfers ownership to an existing registered member UID
+        if (
+          req.existing.creatorId === uid &&
+          data.creatorId !== req.existing.creatorId &&
+          oldMemberIds.includes(data.creatorId) &&
+          changed.every((k) => ['creatorId', 'creatorName', 'activityLog', 'updatedAt'].includes(k))
+        ) {
+          return 'ALLOW';
+        }
+        // Non-transfer branches require immutable creatorId/creatorName
+        if (
+          data.creatorId !== req.existing.creatorId ||
+          data.creatorName !== req.existing.creatorName
+        ) {
+          return 'PERMISSION_DENIED';
+        }
+        // Action 2: Self-join via invite code
         if (
           !oldMemberIds.includes(uid) &&
           data.memberIds.includes(uid) &&
@@ -207,6 +259,20 @@ function evaluateRule(req: SimRequest): 'ALLOW' | 'PERMISSION_DENIED' {
           data.memberIds.length === oldMemberIds.length + 1 &&
           oldMembers.every((m) => newMembers.includes(m)) &&
           req.inviteExists &&
+          changed.every((k) => ['memberIds', 'members', 'activityLog', 'updatedAt'].includes(k))
+        ) {
+          return 'ALLOW';
+        }
+        // Action 3: Non-creator member voluntarily leaves group
+        if (
+          req.existing.creatorId !== uid &&
+          oldMemberIds.includes(uid) &&
+          !data.memberIds.includes(uid) &&
+          (data.memberIds as unknown[]).every((m) => oldMemberIds.includes(m)) &&
+          data.memberIds.length === oldMemberIds.length - 1 &&
+          newMembers.every((m) => oldMembers.includes(m)) &&
+          newMembers.length >= oldMembers.length - 1 &&
+          newMembers.length <= oldMembers.length &&
           changed.every((k) => ['memberIds', 'members', 'activityLog', 'updatedAt'].includes(k))
         ) {
           return 'ALLOW';
@@ -278,6 +344,8 @@ test('Firestore rules file contains all 8 hardened pillars & multi-user creator 
   assert.ok(rules.includes('request.auth.token.email_verified == true'));
   assert.ok(rules.includes('isValidUserPublicProfile'));
   assert.ok(rules.includes('isValidUserPrivateInfo'));
+  assert.ok(rules.includes('isValidUserDirectoryDoc'));
+  assert.ok(rules.includes('isValidEmailHash'));
   assert.ok(rules.includes('isValidSharedGroupDoc'));
   assert.ok(rules.includes('isValidGroupInviteDoc'));
   assert.ok(rules.includes('isValidSharedTaskDoc'));
@@ -636,6 +704,141 @@ test('Dirty Dozen Multi-User Payloads all return PERMISSION_DENIED', () => {
       path: '/users/uid_anon',
       op: 'get',
       requestTime: NOW,
+    }),
+    'PERMISSION_DENIED'
+  );
+
+  // 18. /userDirectory/{emailHash}: exact-hash lookup allowed, list denied, spoofing denied
+  const validHash = 'a'.repeat(64);
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_1', email_verified: true },
+      path: `/userDirectory/${validHash}`,
+      op: 'get',
+      requestTime: NOW,
+    }),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_1', email_verified: true },
+      path: `/userDirectory/${validHash}`,
+      op: 'list',
+      requestTime: NOW,
+    }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_attacker', email_verified: true },
+      path: `/userDirectory/${validHash}`,
+      op: 'create',
+      requestTime: NOW,
+      incoming: {
+        uid: 'uid_victim',
+        displayName: 'Victima',
+        gradeCourse: '5° Secundaria · Sección A',
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    }),
+    'PERMISSION_DENIED'
+  );
+
+  // 19. Voluntary Leave Group (non-creator removes only self) vs malicious removal
+  const baseGroup = {
+    creatorId: 'uid_creator',
+    creatorName: 'Valeria',
+    name: 'Grupo EPT',
+    course: 'EPT',
+    inviteCode: 'EPT-104',
+    coverUrl: '',
+    memberIds: ['uid_creator', 'uid_member', 'uid_other'],
+    members: ['Valeria', 'Mateo', 'Lucía'],
+    activityLog: [],
+    createdAt: '2026-11-18T10:00:00Z',
+    updatedAt: '2026-11-18T10:00:00Z',
+  };
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_member', email_verified: true },
+      path: '/groups/grp-1',
+      op: 'update',
+      requestTime: NOW,
+      existing: baseGroup,
+      incoming: {
+        ...baseGroup,
+        memberIds: ['uid_creator', 'uid_other'],
+        members: ['Valeria', 'Lucía'],
+        updatedAt: NOW,
+      },
+    }),
+    'ALLOW'
+  );
+  // Member trying to kick another member via leave action must be DENIED
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_member', email_verified: true },
+      path: '/groups/grp-1',
+      op: 'update',
+      requestTime: NOW,
+      existing: baseGroup,
+      incoming: {
+        ...baseGroup,
+        memberIds: ['uid_creator', 'uid_member'],
+        members: ['Valeria', 'Mateo'],
+        updatedAt: NOW,
+      },
+    }),
+    'PERMISSION_DENIED'
+  );
+
+  // 20. Creator Role Transfer: allowed to existing member UID, denied to outsider or by non-creator
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_creator', email_verified: true },
+      path: '/groups/grp-1',
+      op: 'update',
+      requestTime: NOW,
+      existing: baseGroup,
+      incoming: {
+        ...baseGroup,
+        creatorId: 'uid_member',
+        creatorName: 'Mateo',
+        updatedAt: NOW,
+      },
+    }),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_creator', email_verified: true },
+      path: '/groups/grp-1',
+      op: 'update',
+      requestTime: NOW,
+      existing: baseGroup,
+      incoming: {
+        ...baseGroup,
+        creatorId: 'uid_outsider',
+        creatorName: 'Externo',
+        updatedAt: NOW,
+      },
+    }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateRule({
+      auth: { uid: 'uid_member', email_verified: true },
+      path: '/groups/grp-1',
+      op: 'update',
+      requestTime: NOW,
+      existing: baseGroup,
+      incoming: {
+        ...baseGroup,
+        creatorId: 'uid_member',
+        creatorName: 'Mateo',
+        updatedAt: NOW,
+      },
     }),
     'PERMISSION_DENIED'
   );

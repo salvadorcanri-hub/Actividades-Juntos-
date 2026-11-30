@@ -16,6 +16,10 @@ service cloud.firestore {
       return code is string && code.size() >= 3 && code.size() <= 12 && code.matches('^[A-Z0-9\\-]+$');
     }
 
+    function isValidEmailHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -89,6 +93,16 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
+    function isValidUserDirectoryDoc(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'gradeCourse', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'gradeCourse', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.gradeCourse is string && data.gradeCourse.size() >= 1 && data.gradeCourse.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
     function isValidSharedGroupDoc(data) {
       return data.keys().hasAll([
           'creatorId', 'creatorName', 'name', 'course', 'inviteCode',
@@ -120,7 +134,6 @@ service cloud.firestore {
         data.keys().hasOnly(['groupId', 'creatorId', 'groupName', 'course', 'createdAt', 'updatedAt']) &&
         isValidId(data.groupId) &&
         isValidId(data.creatorId) &&
-        data.creatorId == request.auth.uid &&
         data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 100 &&
         data.course is string && data.course.size() >= 1 && data.course.size() <= 100 &&
         data.createdAt is timestamp &&
@@ -220,15 +233,46 @@ service cloud.firestore {
       }
     }
 
+    // 2B. Exact-Match SHA-256 Email Hash Directory (/userDirectory/{emailHash}) — Zero PII, No Scraping
+    match /userDirectory/{emailHash} {
+      allow get: if isVerifiedUser() && isValidEmailHash(emailHash);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidEmailHash(emailHash) &&
+        isValidUserDirectoryDoc(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidUserDirectoryDoc(incoming()) &&
+        isVerifiedUser() && isValidEmailHash(emailHash) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'gradeCourse', 'updatedAt']);
+      allow delete: if false;
+    }
+
     // 3. Exact-Match Invite Code Lookup (/groupInvites/{inviteCode})
     match /groupInvites/{inviteCode} {
       allow get: if isVerifiedUser() && isValidInviteCode(inviteCode);
       allow list: if false;
       allow create: if isVerifiedUser() && isValidInviteCode(inviteCode) &&
-        isValidGroupInviteDoc(incoming()) && incoming().createdAt == request.time &&
+        isValidGroupInviteDoc(incoming()) &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
         existsAfter(/databases/$(database)/documents/groups/$(incoming().groupId));
-      allow update: if false;
-      allow delete: if isVerifiedUser() && isValidInviteCode(inviteCode) && existing().creatorId == request.auth.uid;
+      allow update: if isSignedIn() && isValidGroupInviteDoc(incoming()) &&
+        isVerifiedUser() && isValidInviteCode(inviteCode) &&
+        incoming().groupId == existing().groupId &&
+        incoming().createdAt == existing().createdAt &&
+        (existing().creatorId == request.auth.uid || isGroupCreator(existing().groupId)) && (
+          // Action: Update group name/course metadata on invite
+          (incoming().creatorId == existing().creatorId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'course', 'updatedAt'])) ||
+          // Action: Sync invite owner after creator role transfer
+          (incoming().creatorId in get(/databases/$(database)/documents/groups/$(existing().groupId)).data.memberIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['creatorId', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidInviteCode(inviteCode) &&
+        (existing().creatorId == request.auth.uid || isGroupCreator(existing().groupId));
     }
 
     // 4. Shared Multi-User Course Groups (/groups/{groupId})
@@ -245,15 +289,22 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/users/$(request.auth.uid));
       allow update: if isSignedIn() && isValidSharedGroupDoc(incoming()) &&
         isVerifiedUser() && isValidId(groupId) &&
-        incoming().creatorId == existing().creatorId &&
-        incoming().creatorName == existing().creatorName &&
         incoming().inviteCode == existing().inviteCode &&
         incoming().createdAt == existing().createdAt && (
-          // Action: Creator manages group info, members (add/kick), and activity log
+          // Action 1A: Creator manages group info, members (add verified member / kick), and activity log
           (existing().creatorId == request.auth.uid &&
+            incoming().creatorId == existing().creatorId &&
+            incoming().creatorName == existing().creatorName &&
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'course', 'coverUrl', 'memberIds', 'members', 'activityLog', 'updatedAt'])) ||
-          // Action: Verified student joins via valid invite code (may only append own UID and own name)
+          // Action 1B: Creator transfers ownership to an existing registered member UID
+          (existing().creatorId == request.auth.uid &&
+            incoming().creatorId != existing().creatorId &&
+            incoming().creatorId in existing().memberIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['creatorId', 'creatorName', 'activityLog', 'updatedAt'])) ||
+          // Action 2: Verified student joins via valid invite code (may only append own UID and own name)
           (!(request.auth.uid in existing().memberIds) &&
+            incoming().creatorId == existing().creatorId &&
+            incoming().creatorName == existing().creatorName &&
             request.auth.uid in incoming().memberIds &&
             incoming().memberIds.hasAll(existing().memberIds) &&
             incoming().memberIds.size() == existing().memberIds.size() + 1 &&
@@ -262,8 +313,22 @@ service cloud.firestore {
             incoming().members.size() <= existing().members.size() + 1 &&
             exists(/databases/$(database)/documents/groupInvites/$(existing().inviteCode)) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'members', 'activityLog', 'updatedAt'])) ||
-          // Action: Existing member appends activity log entry
+          // Action 3: Non-creator member voluntarily leaves the group (may only remove own UID and at most 1 name)
+          (existing().creatorId != request.auth.uid &&
+            incoming().creatorId == existing().creatorId &&
+            incoming().creatorName == existing().creatorName &&
+            request.auth.uid in existing().memberIds &&
+            !(request.auth.uid in incoming().memberIds) &&
+            existing().memberIds.hasAll(incoming().memberIds) &&
+            incoming().memberIds.size() == existing().memberIds.size() - 1 &&
+            existing().members.hasAll(incoming().members) &&
+            incoming().members.size() >= existing().members.size() - 1 &&
+            incoming().members.size() <= existing().members.size() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'members', 'activityLog', 'updatedAt'])) ||
+          // Action 4: Existing member appends activity log entry
           (request.auth.uid in existing().memberIds &&
+            incoming().creatorId == existing().creatorId &&
+            incoming().creatorName == existing().creatorName &&
             incoming().diff(existing()).affectedKeys().hasOnly(['activityLog', 'updatedAt']))
         );
       // Disolver Grupo: STRICTLY creator-only

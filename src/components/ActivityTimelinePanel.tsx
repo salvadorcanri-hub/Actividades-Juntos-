@@ -45,38 +45,54 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
       return true;
     })
     .sort((a, b) => {
-      const timeA = Date.parse(a.completedAt || a.startedAt || a.updatedAt || a.createdAt) || 0;
-      const timeB = Date.parse(b.completedAt || b.startedAt || b.updatedAt || b.createdAt) || 0;
+      const timeA =
+        Date.parse(a.completedAt || a.startedAt || a.updatedAt || a.createdAt) ||
+        0;
+      const timeB =
+        Date.parse(b.completedAt || b.startedAt || b.updatedAt || b.createdAt) ||
+        0;
       return timeB - timeA;
     });
 
-  const activityEntries: ActivityLogEntry[] = [...(activeGroup.activityLog || [])].sort(
-    (a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0)
-  );
+  const activityEntries: ActivityLogEntry[] = [
+    ...(activeGroup.activityLog || []),
+  ].sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
 
   const getEventIcon = (type: ActivityLogEntry['type']) => {
     switch (type) {
       case 'task_completed':
       case 'evidence_verified':
-        return <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />;
+        return (
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        );
       case 'evidence_rejected':
-        return <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />;
+        return (
+          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+        );
       case 'task_started':
-        return <PlayCircle className="w-4 h-4 text-amber-400 shrink-0" />;
+        return (
+          <PlayCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+        );
       case 'evidence_attached':
-        return <FileCheck2 className="w-4 h-4 text-sky-400 shrink-0" />;
+        return <FileCheck2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />;
       case 'coordinator_note':
-        return <MessageSquareText className="w-4 h-4 text-indigo-400 shrink-0" />;
+        return (
+          <MessageSquareText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+        );
       case 'teacher_graded':
-        return <Award className="w-4 h-4 text-amber-300 shrink-0" />;
+        return (
+          <Award className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+        );
       case 'member_joined':
-        return <UserPlus className="w-4 h-4 text-sky-400 shrink-0" />;
+        return <UserPlus className="w-4 h-4 text-[var(--accent-text)] shrink-0" />;
       case 'member_kicked':
-        return <UserMinus className="w-4 h-4 text-rose-400 shrink-0" />;
+        return (
+          <UserMinus className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+        );
       case 'group_created':
-        return <FolderPlus className="w-4 h-4 text-sky-400 shrink-0" />;
+        return <FolderPlus className="w-4 h-4 text-[var(--accent-text)] shrink-0" />;
       default:
-        return <Clock className="w-4 h-4 text-slate-400 shrink-0" />;
+        return <Clock className="w-4 h-4 text-[var(--app-text-muted)] shrink-0" />;
     }
   };
 
@@ -87,56 +103,56 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
     >
       {/* Resumen de Tiempos del Proyecto */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800 space-y-1">
-          <span className="text-xs text-slate-400 block">
+        <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border)] space-y-1 shadow-xs">
+          <span className="text-xs text-[var(--app-text-muted)] block">
             Inicio del proyecto
           </span>
-          <span className="font-mono text-sm font-bold text-slate-100 tabular-nums block">
+          <span className="font-mono text-sm font-bold text-[var(--app-text)] tabular-nums block">
             {formatExactDateTime(activeGroup.createdAt)}
           </span>
-          <span className="text-[11px] text-slate-400 block truncate">
+          <span className="text-[11px] text-[var(--app-text-muted)] block truncate">
             Creado por {activeGroup.creatorName || activeGroup.members[0]}
           </span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800 flex items-center justify-between gap-3">
+        <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border)] flex items-center justify-between gap-3 shadow-xs">
           <div>
-            <span className="text-xs text-slate-400 block">
+            <span className="text-xs text-[var(--app-text-muted)] block">
               En desarrollo ahora
             </span>
-            <span className="font-display text-lg font-bold text-amber-300 mt-0.5 block tabular-nums">
+            <span className="font-display text-lg font-bold text-amber-700 dark:text-amber-300 mt-0.5 block tabular-nums">
               {inProgressTasks.length}{' '}
               {inProgressTasks.length === 1 ? 'tarea activa' : 'tareas activas'}
             </span>
           </div>
-          <PlayCircle className="w-5 h-5 text-amber-400 shrink-0" />
+          <PlayCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800 flex items-center justify-between gap-3">
+        <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border)] flex items-center justify-between gap-3 shadow-xs">
           <div>
-            <span className="text-xs text-slate-400 block">
+            <span className="text-xs text-[var(--app-text-muted)] block">
               Entregas finalizadas
             </span>
-            <span className="font-display text-lg font-bold text-emerald-400 mt-0.5 block tabular-nums">
+            <span className="font-display text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 block tabular-nums">
               {completedTasks.length} de {activeGroup.tasks.length}
             </span>
           </div>
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
         </div>
       </div>
 
       {/* Registro por Tarea: Fecha y Hora de Desarrollo / Finalización */}
       <section
         aria-label="Fechas y horas de desarrollo y finalización por tarea"
-        className="rounded-2xl bg-[#0F1623]/85 border border-slate-800/90 overflow-hidden"
+        className="rounded-[var(--panel-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] overflow-hidden shadow-xs"
       >
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-4 border-b border-[var(--app-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-sm font-bold text-slate-100 flex items-center gap-2">
-              <CalendarClock className="w-4 h-4 text-sky-400 shrink-0" />
+            <h2 className="font-display text-sm font-bold text-[var(--app-text)] flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
               <span>Registro de Fechas y Horas de Trabajo</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[var(--app-text-muted)] mt-0.5">
               Cuándo se inició cada parte del proyecto y la fecha y hora exacta en
               que fue terminada.
             </p>
@@ -145,7 +161,7 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
           <div
             role="tablist"
             aria-label="Filtrar estado cronológico"
-            className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[#0B0F17] border border-slate-800 rounded-xl"
+            className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[var(--app-canvas)] border border-[var(--app-border)] rounded-[var(--card-radius)]"
           >
             {(
               [
@@ -162,8 +178,8 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                 onClick={() => setFilter(tab.id)}
                 className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   filter === tab.id
-                    ? 'bg-[#18253C] text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)]'
+                    : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)] border border-transparent'
                 }`}
               >
                 {tab.label}
@@ -173,11 +189,11 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
         </div>
 
         {visibleTasks.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-400">
+          <div className="p-6 text-center text-xs text-[var(--app-text-muted)]">
             No hay tareas registradas en este filtro.
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/70">
+          <div className="divide-y divide-[var(--app-border)]">
             {visibleTasks.map((task) => {
               const isDone = task.status === 'Terminado';
               const isDoing = task.status === 'En Progreso';
@@ -186,15 +202,15 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                 <div
                   key={task.id}
                   data-testid={`timeline-task-${task.id}`}
-                  className="px-4 sm:px-5 py-4 space-y-2.5 hover:bg-[#141E30]/50 transition-colors"
+                  className="px-4 sm:px-5 py-4 space-y-2.5 hover:bg-[var(--app-card-hover)] transition-colors"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="font-display text-sm font-semibold text-slate-100 leading-snug">
+                      <h3 className="font-display text-sm font-semibold text-[var(--app-text)] leading-snug">
                         {task.title}
                       </h3>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-1">
-                        <span className="inline-flex items-center gap-1.5 text-slate-300">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--app-text-muted)] mt-1">
+                        <span className="inline-flex items-center gap-1.5 text-[var(--app-text-secondary)]">
                           <StudentAvatar name={task.assignee} size="xs" />
                           <span>{task.assignee}</span>
                         </span>
@@ -202,10 +218,10 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                         <span
                           className={
                             isDone
-                              ? 'text-emerald-400 font-medium'
+                              ? 'text-emerald-700 dark:text-emerald-400 font-medium'
                               : isDoing
-                              ? 'text-amber-300 font-medium'
-                              : 'text-slate-400'
+                              ? 'text-amber-700 dark:text-amber-300 font-medium'
+                              : 'text-[var(--app-text-muted)]'
                           }
                         >
                           {task.status}
@@ -218,9 +234,11 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
 
                   {/* Tiempos exactos de inicio y finalización */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                    <div className="px-3 py-2 rounded-xl bg-[#0B0F17]/80 border border-slate-800/80 flex items-center justify-between gap-2">
-                      <span className="text-slate-400">En desarrollo desde</span>
-                      <span className="font-mono text-slate-200 tabular-nums text-[11px] sm:text-xs">
+                    <div className="px-3 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] flex items-center justify-between gap-2">
+                      <span className="text-[var(--app-text-muted)]">
+                        En desarrollo desde
+                      </span>
+                      <span className="font-mono text-[var(--app-text)] tabular-nums text-[11px] sm:text-xs">
                         {task.startedAt
                           ? formatExactDateTime(task.startedAt)
                           : task.status === 'Por Hacer'
@@ -229,11 +247,15 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="px-3 py-2 rounded-xl bg-[#0B0F17]/80 border border-slate-800/80 flex items-center justify-between gap-2">
-                      <span className="text-slate-400">Terminado el</span>
+                    <div className="px-3 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] flex items-center justify-between gap-2">
+                      <span className="text-[var(--app-text-muted)]">
+                        Terminado el
+                      </span>
                       <span
                         className={`font-mono tabular-nums text-[11px] sm:text-xs ${
-                          isDone ? 'text-emerald-300 font-semibold' : 'text-slate-500'
+                          isDone
+                            ? 'text-emerald-700 dark:text-emerald-300 font-semibold'
+                            : 'text-[var(--app-text-muted)]'
                         }`}
                       >
                         {isDone
@@ -252,28 +274,28 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
       {/* Bitácora General del Proyecto */}
       <section
         aria-label="Movimientos recientes del proyecto"
-        className="rounded-2xl bg-[#0F1623]/85 border border-slate-800/90 overflow-hidden"
+        className="rounded-[var(--panel-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] overflow-hidden shadow-xs"
       >
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800/80 flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--app-border)] flex items-center justify-between">
           <div>
-            <h2 className="font-display text-sm font-bold text-slate-100">
+            <h2 className="font-display text-sm font-bold text-[var(--app-text)]">
               Bitácora de Avances del Equipo
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--app-text-muted)]">
               Historial público de entregas, revisiones y avances con hora exacta.
             </p>
           </div>
-          <span className="font-mono text-xs text-slate-400 tabular-nums">
+          <span className="font-mono text-xs text-[var(--app-text-muted)] tabular-nums">
             {activityEntries.length}
           </span>
         </div>
 
         {activityEntries.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-400">
+          <div className="p-6 text-center text-xs text-[var(--app-text-muted)]">
             Aún no hay movimientos registrados en este grupo.
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/70">
+          <div className="divide-y divide-[var(--app-border)]">
             {activityEntries.map((entry) => (
               <div
                 key={entry.id}
@@ -282,15 +304,15 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                 <div className="flex items-start gap-2.5 min-w-0">
                   <div className="mt-0.5">{getEventIcon(entry.type)}</div>
                   <div className="min-w-0">
-                    <p className="text-slate-200 leading-snug">
-                      <strong className="text-white font-semibold">
+                    <p className="text-[var(--app-text-secondary)] leading-snug">
+                      <strong className="text-[var(--app-text)] font-semibold">
                         {entry.actorName}
                       </strong>{' '}
                       {entry.detail}
                     </p>
                   </div>
                 </div>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap shrink-0">
+                <span className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums whitespace-nowrap shrink-0">
                   {formatExactDateTime(entry.timestamp)}
                 </span>
               </div>

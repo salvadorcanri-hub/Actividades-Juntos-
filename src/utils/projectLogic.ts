@@ -34,6 +34,8 @@ export interface TaskEditRecord {
 
 export type ActivityLogType =
   | 'group_created'
+  | 'group_updated'
+  | 'creator_transferred'
   | 'task_created'
   | 'task_started'
   | 'task_completed'
@@ -44,7 +46,23 @@ export type ActivityLogType =
   | 'coordinator_note'
   | 'teacher_graded'
   | 'member_joined'
+  | 'member_left'
   | 'member_kicked';
+
+export type QuickTaskFilter = 'all' | 'mine' | 'rejected' | 'urgent';
+
+export interface AppNotification {
+  id: string;
+  type: 'rejected' | 'coordinator_note' | 'teacher_grade' | 'assigned';
+  groupId: string;
+  groupName: string;
+  taskId: string;
+  taskTitle: string;
+  title: string;
+  body: string;
+  timestamp: string;
+  targetTab: 'tareas' | 'desempeno';
+}
 
 export interface ActivityLogEntry {
   id: string;
@@ -215,6 +233,34 @@ export function generateGroupInviteCode(groupName: string, seedNum?: number): st
       ? Math.max(100, Math.min(999, Math.floor(seedNum)))
       : Math.floor(100 + Math.random() * 900);
   return `${letters}-${num}`;
+}
+
+/**
+ * Builds a direct shareable invite URL (`https://domain/?unirse=CODE`) for 1-tap joining.
+ */
+export function buildGroupInviteLink(inviteCode: string, origin: string): string {
+  const cleanCode = inviteCode.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, '').slice(0, 12);
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  if (!cleanCode || !cleanOrigin) return '';
+  return `${cleanOrigin}/?unirse=${encodeURIComponent(cleanCode)}`;
+}
+
+/**
+ * Extracts a sanitized invite code from a URL query string (`?unirse=CODE` or `?code=CODE`).
+ */
+export function extractInviteCodeFromSearch(search: string): string | null {
+  if (!search || typeof search !== 'string') return null;
+  try {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+    const raw = params.get('unirse') || params.get('code') || '';
+    const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, '').slice(0, 12);
+    if (cleaned.length >= 3 && /^[A-Z0-9\-]+$/.test(cleaned)) {
+      return cleaned;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -871,6 +917,362 @@ export function dissolveGroup(
     },
     dissolvedGroup: group,
   };
+}
+
+/**
+ * Creator-only: Updates a group's name, course, and/or cover image without recreating it.
+ */
+export function updateGroupDetails(
+  state: AppState,
+  groupId: string,
+  updates: { name: string; course: string; coverUrl?: string },
+  actor: ActorInfo,
+  nowIso?: string
+): { state: AppState; error?: string } {
+  const group = state.groups.find((g) => g.id === groupId);
+  if (!group) {
+    return { state, error: 'Grupo no encontrado.' };
+  }
+  if (!isGroupCreator(group, actor)) {
+    return {
+      state,
+      error: 'Solo el creador del grupo puede editar el nombre, curso o portada.',
+    };
+  }
+  const cleanName = updates.name.trim().slice(0, PROJECT_LIMITS.GROUP_NAME_MAX);
+  const cleanCourse = (updates.course.trim() || 'Curso Escolar').slice(
+    0,
+    PROJECT_LIMITS.GROUP_COURSE_MAX
+  );
+  if (!cleanName) {
+    return { state, error: 'El nombre del grupo no puede quedar vacío.' };
+  }
+  const nextCover =
+    updates.coverUrl !== undefined ? updates.coverUrl.trim() : group.coverUrl || '';
+  const now = nowIso || new Date().toISOString();
+
+  return {
+    state: {
+      ...state,
+      groups: state.groups.map((g) =>
+        g.id !== groupId
+          ? g
+          : {
+              ...g,
+              name: cleanName,
+              course: cleanCourse,
+              coverUrl: nextCover || undefined,
+              activityLog: appendActivityLog(g, {
+                type: 'group_updated',
+                actorName: actor.displayName,
+                detail: `Actualizó los datos del grupo a "${cleanName}" (${cleanCourse})`,
+                timestamp: now,
+              }),
+            }
+      ),
+    },
+  };
+}
+
+/**
+ * Non-creator member voluntarily leaves a group.
+ * Removes the student's UID from memberIds and their name from members, shifting activeGroupId cleanly.
+ */
+export function leaveGroup(
+  state: AppState,
+  groupId: string,
+  actor: ActorInfo,
+  nowIso?: string
+): {
+  state: AppState;
+  updatedGroup?: Group;
+  nextMembers?: string[];
+  nextMemberIds?: string[];
+  error?: string;
+} {
+  const group = state.groups.find((g) => g.id === groupId);
+  if (!group) {
+    return { state, error: 'Grupo no encontrado.' };
+  }
+  if (isGroupCreator(group, actor)) {
+    return {
+      state,
+      error:
+        'Como creador no puedes salir directamente. Transfiere el rol de creador a otro integrante o disuelve el grupo.',
+    };
+  }
+  const actorUid = actor.id?.trim() || '';
+  const actorNameLower = actor.displayName.trim().toLowerCase();
+  const currentMemberIds = group.memberIds || [];
+  const nextMemberIds = actorUid
+    ? currentMemberIds.filter((id) => id !== actorUid)
+    : [...currentMemberIds];
+  const nextMembers = group.members.filter(
+    (m) => m.trim().toLowerCase() !== actorNameLower
+  );
+  if (nextMembers.length === 0) {
+    nextMembers.push(group.creatorName || group.members[0] || 'Creador');
+  }
+
+  const now = nowIso || new Date().toISOString();
+  const updatedGroup: Group = {
+    ...group,
+    memberIds: nextMemberIds,
+    members: nextMembers,
+    activityLog: appendActivityLog(group, {
+      type: 'member_left',
+      actorName: actor.displayName,
+      detail: `${actor.displayName} salió del grupo voluntariamente`,
+      timestamp: now,
+    }),
+  };
+
+  const remainingGroups = state.groups.filter((g) => g.id !== groupId);
+  const nextActiveGroupId =
+    state.activeGroupId === groupId
+      ? remainingGroups[0]?.id || ''
+      : remainingGroups.some((g) => g.id === state.activeGroupId)
+      ? state.activeGroupId
+      : remainingGroups[0]?.id || '';
+
+  return {
+    state: {
+      groups: remainingGroups,
+      activeGroupId: nextActiveGroupId,
+    },
+    updatedGroup,
+    nextMembers,
+    nextMemberIds,
+  };
+}
+
+/**
+ * Returns teammates eligible to receive the Creator role (must have a real registered UID in memberIds).
+ */
+export function getTransferableMembers(
+  group: Pick<Group, 'creatorId' | 'creatorName' | 'memberIds' | 'members'>
+): Array<{ uid: string; displayName: string }> {
+  const memberIds = group.memberIds || [];
+  const members = group.members || [];
+  const creatorUid = group.creatorId || '';
+  const results: Array<{ uid: string; displayName: string }> = [];
+
+  for (let i = 0; i < memberIds.length; i++) {
+    const uid = memberIds[i];
+    if (!uid || uid === creatorUid) continue;
+    const alignedName =
+      memberIds.length === members.length && members[i]
+        ? members[i]
+        : members.find(
+            (m) =>
+              m.trim().toLowerCase() !==
+              (group.creatorName || '').trim().toLowerCase()
+          ) || `Integrante ${i + 1}`;
+    results.push({ uid, displayName: alignedName });
+  }
+  return results;
+}
+
+/**
+ * Creator-only: Transfers group ownership (creatorId + creatorName) to another registered member.
+ */
+export function transferGroupCreator(
+  state: AppState,
+  groupId: string,
+  target: { uid: string; displayName: string },
+  actor: ActorInfo,
+  nowIso?: string
+): { state: AppState; error?: string } {
+  const group = state.groups.find((g) => g.id === groupId);
+  if (!group) {
+    return { state, error: 'Grupo no encontrado.' };
+  }
+  if (!isGroupCreator(group, actor)) {
+    return {
+      state,
+      error: 'Solo el creador actual puede transferir el rol de creador.',
+    };
+  }
+  const cleanTargetUid = target.uid.trim();
+  const cleanTargetName = target.displayName
+    .trim()
+    .slice(0, PROJECT_LIMITS.MEMBER_NAME_MAX);
+  if (!cleanTargetUid || !cleanTargetName) {
+    return { state, error: 'Selecciona un integrante registrado válido.' };
+  }
+  if (cleanTargetUid === group.creatorId) {
+    return { state, error: 'Ya eres el creador actual de este grupo.' };
+  }
+  if (!(group.memberIds || []).includes(cleanTargetUid)) {
+    return {
+      state,
+      error:
+        'Solo puedes transferir el rol a un compañero que tenga cuenta verificada dentro del grupo.',
+    };
+  }
+
+  const now = nowIso || new Date().toISOString();
+  return {
+    state: {
+      ...state,
+      groups: state.groups.map((g) =>
+        g.id !== groupId
+          ? g
+          : {
+              ...g,
+              creatorId: cleanTargetUid,
+              creatorName: cleanTargetName,
+              activityLog: appendActivityLog(g, {
+                type: 'creator_transferred',
+                actorName: actor.displayName,
+                detail: `Transfirió el rol de creador del grupo a ${cleanTargetName}`,
+                timestamp: now,
+              }),
+            }
+      ),
+    },
+  };
+}
+
+/**
+ * Filters Kanban tasks by member filter, quick preset filter, and free-text search query.
+ */
+export function filterTasksForBoard(
+  tasks: Task[],
+  options: {
+    memberFilter?: string | null;
+    quickFilter?: QuickTaskFilter;
+    searchQuery?: string;
+    currentUserName?: string;
+    referenceDate?: string;
+  }
+): Task[] {
+  const memberLower = (options.memberFilter || '').trim().toLowerCase();
+  const currentUserLower = (options.currentUserName || '').trim().toLowerCase();
+  const queryLower = (options.searchQuery || '').trim().toLowerCase();
+  const quickFilter: QuickTaskFilter = options.quickFilter || 'all';
+
+  return tasks.filter((task) => {
+    if (memberLower && task.assignee.trim().toLowerCase() !== memberLower) {
+      return false;
+    }
+    if (quickFilter === 'mine') {
+      if (!currentUserLower || task.assignee.trim().toLowerCase() !== currentUserLower) {
+        return false;
+      }
+    } else if (quickFilter === 'rejected') {
+      if (!isTaskRejected(task)) {
+        return false;
+      }
+    } else if (quickFilter === 'urgent') {
+      if (task.status === 'Terminado') return false;
+      const badge = getDeadlineBadgeInfo(task.dueDate, task.status, options.referenceDate);
+      if (badge.tone !== 'urgent' && badge.tone !== 'soon') {
+        return false;
+      }
+    }
+    if (queryLower) {
+      const haystack = `${task.title} ${task.assignee} ${task.coordinatorNote || ''} ${task.evidenceReviewNote || ''}`.toLowerCase();
+      if (!haystack.includes(queryLower)) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * Builds prioritized in-app notifications for the logged-in student across all their groups:
+ * rejected deliveries, creator notes, teacher grades, and pending tasks assigned to them.
+ */
+export function buildUserNotifications(
+  groups: Group[],
+  currentStudent: Pick<ActorInfo, 'id' | 'displayName'>
+): AppNotification[] {
+  const meLower = currentStudent.displayName.trim().toLowerCase();
+  const items: AppNotification[] = [];
+
+  for (const group of groups) {
+    for (const task of group.tasks) {
+      const isMine = task.assignee.trim().toLowerCase() === meLower;
+      if (!isMine) continue;
+
+      if (isTaskRejected(task)) {
+        items.push({
+          id: `rej-${group.id}-${task.id}-${task.updatedAt}`,
+          type: 'rejected',
+          groupId: group.id,
+          groupName: group.name,
+          taskId: task.id,
+          taskTitle: task.title,
+          title: 'Entrega rechazada — requiere corrección',
+          body: task.evidenceReviewNote
+            ? `"${task.title}": ${task.evidenceReviewNote}`
+            : `Revisa y corrige tu entrega en "${task.title}".`,
+          timestamp: task.updatedAt || task.createdAt,
+          targetTab: 'tareas',
+        });
+      }
+
+      if (task.coordinatorNote && task.coordinatorNote.trim()) {
+        items.push({
+          id: `note-${group.id}-${task.id}-${task.coordinatorNoteUpdatedAt || task.updatedAt}`,
+          type: 'coordinator_note',
+          groupId: group.id,
+          groupName: group.name,
+          taskId: task.id,
+          taskTitle: task.title,
+          title: `Nota del creador (${task.coordinatorNoteBy || group.creatorName || 'Creador'})`,
+          body: `"${task.title}": ${task.coordinatorNote}`,
+          timestamp: task.coordinatorNoteUpdatedAt || task.updatedAt,
+          targetTab: 'tareas',
+        });
+      }
+
+      if (typeof task.teacherRating === 'number' && !isNaN(task.teacherRating)) {
+        items.push({
+          id: `grade-${group.id}-${task.id}-${task.teacherRating}`,
+          type: 'teacher_grade',
+          groupId: group.id,
+          groupName: group.name,
+          taskId: task.id,
+          taskTitle: task.title,
+          title: `Nota del profesor: ${task.teacherRating}/20`,
+          body: task.teacherComment
+            ? `"${task.title}": ${task.teacherComment}`
+            : `Tu tarea "${task.title}" fue calificada en ${group.name}.`,
+          timestamp: task.updatedAt || task.createdAt,
+          targetTab: 'desempeno',
+        });
+      }
+
+      if (task.status !== 'Terminado' && !isTaskRejected(task)) {
+        items.push({
+          id: `asg-${group.id}-${task.id}`,
+          type: 'assigned',
+          groupId: group.id,
+          groupName: group.name,
+          taskId: task.id,
+          taskTitle: task.title,
+          title: `Tarea asignada (${task.status})`,
+          body: `"${task.title}" · entrega ${formatShortDate(task.dueDate)}`,
+          timestamp: task.createdAt || task.updatedAt,
+          targetTab: 'tareas',
+        });
+      }
+    }
+  }
+
+  return items
+    .sort((a, b) => {
+      // Prioritize rejected alerts first, then newest timestamp
+      const prio = (t: AppNotification['type']) =>
+        t === 'rejected' ? 0 : t === 'coordinator_note' ? 1 : t === 'teacher_grade' ? 2 : 3;
+      const pDiff = prio(a.type) - prio(b.type);
+      if (pDiff !== 0) return pDiff;
+      return b.timestamp.localeCompare(a.timestamp);
+    })
+    .slice(0, 30);
 }
 
 export function createTaskInGroup(
@@ -2216,7 +2618,8 @@ export function sanitizeAppState(raw: unknown, fallback: AppState): AppState {
           : generateGroupInviteCode(g.name),
       coverUrl:
         typeof g.coverUrl === 'string' &&
-        (g.coverUrl.startsWith('/src/assets/images/') ||
+        (g.coverUrl.startsWith('/images/') ||
+          g.coverUrl.startsWith('/src/assets/images/') ||
           sanitizeSafeHttpUrl(g.coverUrl) !== null)
           ? g.coverUrl
           : undefined,

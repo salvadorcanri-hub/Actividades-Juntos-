@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Plus,
@@ -29,11 +29,19 @@ import {
   UserMinus,
   CalendarPlus,
   Download,
+  Search,
+  Share2,
+  LogOut,
+  Crown,
+  Mail,
+  Loader2,
+  X,
 } from 'lucide-react';
 import {
   Group,
   Task,
   TaskStatus,
+  QuickTaskFilter,
   PROJECT_LIMITS,
   sanitizeSafeHttpUrl,
   calculateGroupProgress,
@@ -50,12 +58,15 @@ import {
   buildGoogleCalendarUrl,
   buildTaskIcsContent,
   buildGroupIcsContent,
+  filterTasksForBoard,
+  getTransferableMembers,
 } from '../utils/projectLogic';
 import { StudentAccount } from '../utils/authLogic';
 import { WorkspaceTab } from './LeftSidebar';
 import { RightResourcesPanel } from './RightResourcesPanel';
 import { ActivityTimelinePanel } from './ActivityTimelinePanel';
 import { PerformancePanel } from './PerformancePanel';
+import { useAppearance } from '../contexts/AppearanceContext';
 import {
   StudentAvatar,
   GroupCoverBanner,
@@ -67,6 +78,7 @@ interface KanbanBoardProps {
   activeGroup: Group;
   activeTab: WorkspaceTab;
   selectedMemberFilter: string | null;
+  notificationsSlot?: React.ReactNode;
   onSelectTab: (tab: WorkspaceTab) => void;
   onSelectMemberFilter: (member: string | null) => void;
   onOpenNewTaskModal: (defaultStatus?: TaskStatus) => void;
@@ -80,9 +92,13 @@ interface KanbanBoardProps {
   onAddSubtask: (taskId: string, text: string) => void;
   onDeleteTask: (taskId: string) => void;
   onDeleteResource: (resourceId: string) => void;
-  onAddMemberToActiveGroup: (memberName: string) => void;
+  onAddMemberByEmail: (email: string) => Promise<{ error?: string }>;
   onKickMember: (memberName: string) => void;
   onCopyInviteCode: (code: string) => void;
+  onCopyInviteLink: (code: string) => void;
+  onOpenEditGroupModal: () => void;
+  onOpenLeaveGroupModal: () => void;
+  onOpenTransferCreatorModal: (preselectedUid?: string) => void;
   onOpenDissolveGroupModal: () => void;
 }
 
@@ -100,6 +116,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   activeGroup,
   activeTab,
   selectedMemberFilter,
+  notificationsSlot,
   onSelectTab,
   onSelectMemberFilter,
   onOpenNewTaskModal,
@@ -113,11 +130,16 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onAddSubtask,
   onDeleteTask,
   onDeleteResource,
-  onAddMemberToActiveGroup,
+  onAddMemberByEmail,
   onKickMember,
   onCopyInviteCode,
+  onCopyInviteLink,
+  onOpenEditGroupModal,
+  onOpenLeaveGroupModal,
+  onOpenTransferCreatorModal,
   onOpenDissolveGroupModal,
 }) => {
+  const { accentHex, isDark } = useAppearance();
   const [expandedTaskIds, setExpandedTaskIds] = useState<
     Record<string, boolean>
   >({});
@@ -127,16 +149,33 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const [newSubtaskInputs, setNewSubtaskInputs] = useState<
     Record<string, string>
   >({});
-  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [memberAddError, setMemberAddError] = useState('');
+  const [isAddingMember, setIsAddingMember] = useState(false);
   const [confirmKickMember, setConfirmKickMember] = useState<string | null>(
     null
   );
   const [mobileStatusTab, setMobileStatusTab] =
     useState<TaskStatus>('Por Hacer');
+  const [quickFilter, setQuickFilter] = useState<QuickTaskFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const isMeName = (name: string) =>
+    name.trim().toLowerCase() ===
+    currentStudent.displayName.trim().toLowerCase();
+
+  useEffect(() => {
+    setQuickFilter('all');
+    setSearchQuery('');
+    setNewMemberEmail('');
+    setMemberAddError('');
+    setConfirmKickMember(null);
+  }, [activeGroup.id]);
 
   const isCreator = isGroupCreator(activeGroup, currentStudent);
   const creatorName =
     activeGroup.creatorName || activeGroup.members[0] || 'Creador';
+  const transferableMembers = getTransferableMembers(activeGroup);
 
   const downloadIcsFile = (filename: string, content: string) => {
     const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
@@ -171,9 +210,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   );
   const inviteCode = activeGroup.inviteCode || 'EPT-104';
 
-  const filteredTasks = activeGroup.tasks.filter((task) => {
-    if (!selectedMemberFilter) return true;
-    return task.assignee.toLowerCase() === selectedMemberFilter.toLowerCase();
+  const rejectedCount = activeGroup.tasks.filter((t) =>
+    isTaskRejected(t)
+  ).length;
+
+  const filteredTasks = filterTasksForBoard(activeGroup.tasks, {
+    memberFilter: selectedMemberFilter,
+    quickFilter,
+    searchQuery,
+    currentUserName: currentStudent.displayName,
   });
 
   const toggleExpandChecklist = (taskId: string) => {
@@ -192,21 +237,35 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     setExpandedTaskIds((prev) => ({ ...prev, [taskId]: true }));
   };
 
-  const handleAddMemberSubmit = (e: React.FormEvent) => {
+  const handleAddMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMemberName.trim()) return;
-    onAddMemberToActiveGroup(newMemberName.trim());
-    setNewMemberName('');
+    const cleanEmail = newMemberEmail.trim();
+    if (!cleanEmail) {
+      setMemberAddError('Escribe el correo electrónico del compañero.');
+      return;
+    }
+    setIsAddingMember(true);
+    setMemberAddError('');
+    try {
+      const res = await onAddMemberByEmail(cleanEmail);
+      if (res.error) {
+        setMemberAddError(res.error);
+        return;
+      }
+      setNewMemberEmail('');
+    } finally {
+      setIsAddingMember(false);
+    }
   };
 
   const getColumnIcon = (status: TaskStatus) => {
     switch (status) {
       case 'Por Hacer':
-        return <CircleDashed className="w-4 h-4 text-slate-400 shrink-0" />;
+        return <CircleDashed className="w-4 h-4 text-[var(--app-text-muted)] shrink-0" />;
       case 'En Progreso':
-        return <Clock className="w-4 h-4 text-amber-400 shrink-0" />;
+        return <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />;
       case 'Terminado':
-        return <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />;
+        return <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
     }
   };
 
@@ -221,58 +280,112 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       className="relative z-10 flex-1 bg-transparent flex flex-col min-w-0 overflow-hidden"
     >
       {/* Portada Visual del Curso con Scrim de Contraste + Progreso Animado */}
-      <header className="relative border-b border-slate-800/80 overflow-hidden shrink-0">
+      <header className="relative border-b border-[var(--app-border)] overflow-hidden shrink-0">
         <div className="absolute inset-0 pointer-events-none">
           <GroupCoverBanner
             src={coverUrl}
             alt={`Portada del curso ${activeGroup.name}`}
-            className="w-full h-full opacity-50 transition-transform duration-700"
+            className={`w-full h-full transition-transform duration-700 ${
+              isDark ? 'opacity-50' : 'opacity-28'
+            }`}
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0B0F17]/95 via-[#0B0F17]/75 to-[#0B0F17]/45" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F17] via-[#0B0F17]/30 to-transparent" />
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                'linear-gradient(to right, var(--app-scrim-from), var(--app-scrim-via), var(--app-scrim-to))',
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                'linear-gradient(to top, var(--app-canvas), transparent)',
+            }}
+          />
         </div>
 
         <div className="relative z-10 px-4 py-3.5 sm:px-6 lg:pt-5 lg:pb-4 space-y-3 lg:space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
             <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-sky-300/90">
-                <span className="font-medium truncate">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--accent-text)]">
+                <span className="font-semibold truncate">
                   {activeGroup.course}
                 </span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-[var(--app-text-muted)]">·</span>
                 <span
                   data-testid="group-creator-indicator"
-                  className="text-slate-300 truncate"
+                  className="text-[var(--app-text-secondary)] truncate"
                 >
                   Creador: {creatorName}
                 </span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-[var(--app-text-muted)]">·</span>
                 <span
                   data-testid="current-user-rank"
                   className={
                     isCreator
-                      ? 'text-emerald-300 font-medium'
-                      : 'text-slate-400'
+                      ? 'text-emerald-700 dark:text-emerald-300 font-semibold'
+                      : 'text-[var(--app-text-muted)]'
                   }
                 >
                   {isCreator ? 'Tu rango: Creador' : 'Integrante'}
                 </span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-[var(--app-text-muted)]">·</span>
                 <button
                   type="button"
                   onClick={() => onCopyInviteCode(inviteCode)}
                   title="Copiar código de invitación del grupo"
                   data-testid="group-invite-code-btn"
-                  className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300 hover:text-sky-300 transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--app-text-secondary)] hover:text-[var(--accent-text)] transition-colors cursor-pointer shrink-0"
                 >
                   <span>Código: {inviteCode}</span>
                   <Copy className="w-3 h-3" />
                 </button>
+                <span aria-hidden="true" className="text-[var(--app-text-muted)]">·</span>
+                <button
+                  type="button"
+                  onClick={() => onCopyInviteLink(inviteCode)}
+                  title="Copiar enlace directo para unirse al grupo"
+                  data-testid="group-invite-link-btn"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)] hover:underline transition-colors cursor-pointer shrink-0"
+                >
+                  <Share2 className="w-3 h-3" />
+                  <span>Copiar enlace</span>
+                </button>
+                {isCreator && (
+                  <>
+                    <span aria-hidden="true" className="lg:hidden text-[var(--app-text-muted)]">
+                      ·
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenEditGroupModal}
+                      title="Editar nombre, curso y portada del grupo"
+                      data-testid="edit-group-mobile-btn"
+                      className="lg:hidden inline-flex items-center gap-1 text-[11px] font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] transition-colors cursor-pointer shrink-0"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Editar</span>
+                    </button>
+                  </>
+                )}
               </div>
               <div className="hidden lg:flex items-center gap-3">
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight truncate">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--app-text)] tracking-tight truncate">
                   {activeGroup.name}
                 </h1>
+                {isCreator && (
+                  <button
+                    type="button"
+                    onClick={onOpenEditGroupModal}
+                    title="Editar nombre, curso o portada del grupo"
+                    data-testid="edit-group-btn"
+                    className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--accent-text)] hover:bg-[var(--app-card)] transition-colors cursor-pointer shrink-0"
+                    aria-label="Editar datos del grupo"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
                 {/* Pila de avatares del equipo */}
                 <div
                   className="hidden sm:flex items-center -space-x-2 pl-1"
@@ -283,7 +396,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       key={member}
                       name={member}
                       size="sm"
-                      className="ring-2 ring-[#0B0F17]"
+                      isSelf={isMeName(member)}
+                      className="ring-2 ring-[var(--app-canvas)]"
                     />
                   ))}
                 </div>
@@ -293,7 +407,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             {/* Tarjeta de Progreso con Anillo Animado y Barra */}
             <div
               aria-label="Progreso general del proyecto"
-              className="flex items-center gap-3 bg-[#11192B]/90 backdrop-blur-md border border-slate-700/70 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-2xl w-full sm:w-auto sm:min-w-[280px] shadow-lg"
+              className="flex items-center gap-3 bg-[var(--app-surface-elevated)]/92 backdrop-blur-md border border-[var(--app-border-strong)] px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-[var(--panel-radius)] w-full sm:w-auto sm:min-w-[280px] shadow-md"
             >
               <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
                 <svg className="w-11 h-11 -rotate-90" viewBox="0 0 44 44">
@@ -302,7 +416,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     cy="22"
                     r={radius}
                     fill="none"
-                    stroke="rgba(51, 65, 85, 0.5)"
+                    stroke={
+                      isDark
+                        ? 'rgba(51, 65, 85, 0.5)'
+                        : 'rgba(148, 163, 184, 0.35)'
+                    }
                     strokeWidth="3.5"
                   />
                   <motion.circle
@@ -310,7 +428,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     cy="22"
                     r={radius}
                     fill="none"
-                    stroke={progress.percentage === 100 ? '#10B981' : '#38BDF8'}
+                    stroke={
+                      progress.percentage === 100 ? '#10B981' : accentHex
+                    }
                     strokeWidth="3.5"
                     strokeLinecap="round"
                     strokeDasharray={circumference}
@@ -323,8 +443,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   data-testid="group-progress-percentage"
                   className={`absolute font-mono text-[11px] font-bold tabular-nums ${
                     progress.percentage === 100
-                      ? 'text-emerald-400'
-                      : 'text-sky-300'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-[var(--accent-text)]'
                   }`}
                 >
                   {progress.percentage}%
@@ -333,10 +453,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
               <div className="flex-1 space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <span className="text-slate-200 font-semibold">
+                  <span className="text-[var(--app-text)] font-semibold">
                     Avance del equipo
                   </span>
-                  <span className="font-mono text-slate-400 tabular-nums">
+                  <span className="font-mono text-[var(--app-text-muted)] tabular-nums">
                     {progress.completed}/{progress.total} listas
                   </span>
                 </div>
@@ -346,7 +466,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-label={`Progreso del grupo ${activeGroup.name}`}
-                  className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden"
+                  className="w-full h-1.5 bg-[var(--app-border)] rounded-full overflow-hidden"
                 >
                   <motion.div
                     initial={false}
@@ -355,7 +475,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     className={`h-full ${
                       progress.percentage === 100
                         ? 'bg-emerald-500'
-                        : 'bg-gradient-to-r from-sky-400 to-indigo-400'
+                        : 'bg-[var(--accent-primary)]'
                     }`}
                   />
                 </div>
@@ -366,14 +486,16 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           {/* Chip de filtro por integrante en móvil (si hay filtro activo) */}
           {selectedMemberFilter && activeTab === 'tareas' && (
             <div className="flex lg:hidden items-center justify-between gap-2 pt-0.5">
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-[var(--app-text-muted)]">
                 Mostrando tareas de{' '}
-                <strong className="text-sky-300">{selectedMemberFilter}</strong>
+                <strong className="text-[var(--accent-text)]">
+                  {selectedMemberFilter}
+                </strong>
               </span>
               <button
                 type="button"
                 onClick={() => onSelectMemberFilter(null)}
-                className="px-2.5 py-1 text-xs text-sky-300 bg-sky-500/15 border border-sky-500/30 rounded-lg hover:bg-sky-500/25 cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 text-xs font-medium text-[var(--accent-text)] bg-[var(--accent-soft)] border border-[var(--accent-border)] rounded-lg hover:brightness-110 cursor-pointer whitespace-nowrap"
               >
                 Ver todas ✕
               </button>
@@ -385,104 +507,72 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             <div
               role="tablist"
               aria-label="Vistas del proyecto"
-              className="flex flex-wrap items-center gap-1 p-1 bg-[#0B0F17]/90 backdrop-blur-xs border border-slate-800/90 rounded-xl"
+              className="flex flex-wrap items-center gap-1 p-1 bg-[var(--app-surface)]/92 backdrop-blur-xs border border-[var(--app-border)] rounded-[var(--card-radius)]"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'tareas'}
-                onClick={() => onSelectTab('tareas')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'tareas'
-                    ? 'bg-[#182338] text-sky-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Tareas ({activeGroup.tasks.length})</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'entregas'}
-                onClick={() => onSelectTab('entregas')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'entregas'
-                    ? 'bg-[#182338] text-sky-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                <span>
-                  Entregas (
-                  {deadlineBuckets.urgentOrSoon.length +
-                    deadlineBuckets.upcoming.length}
-                  )
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'cronologia'}
-                onClick={() => onSelectTab('cronologia')}
-                data-testid="desktop-tab-cronologia"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'cronologia'
-                    ? 'bg-[#182338] text-sky-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                <span>Cronología</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'desempeno'}
-                onClick={() => onSelectTab('desempeno')}
-                data-testid="desktop-tab-desempeno"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'desempeno'
-                    ? 'bg-[#182338] text-sky-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Trophy className="w-3.5 h-3.5" />
-                <span>Desempeño</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'equipo'}
-                onClick={() => onSelectTab('equipo')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'equipo'
-                    ? 'bg-[#182338] text-sky-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Equipo ({activeGroup.members.length})</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'recursos'}
-                onClick={() => onSelectTab('recursos')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === 'recursos'
-                    ? 'bg-[#182338] text-sky-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Bookmark className="w-3.5 h-3.5" />
-                <span>Recursos ({activeGroup.resources.length})</span>
-              </button>
+              {(
+                [
+                  {
+                    id: 'tareas',
+                    label: `Tareas (${activeGroup.tasks.length})`,
+                    icon: <LayoutGrid className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    id: 'entregas',
+                    label: `Entregas (${
+                      deadlineBuckets.urgentOrSoon.length +
+                      deadlineBuckets.upcoming.length
+                    })`,
+                    icon: <Calendar className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    id: 'cronologia',
+                    label: 'Cronología',
+                    testId: 'desktop-tab-cronologia',
+                    icon: <Clock className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    id: 'desempeno',
+                    label: 'Desempeño',
+                    testId: 'desktop-tab-desempeno',
+                    icon: <Trophy className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    id: 'equipo',
+                    label: `Equipo (${activeGroup.members.length})`,
+                    icon: <Users className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    id: 'recursos',
+                    label: `Recursos (${activeGroup.resources.length})`,
+                    icon: <Bookmark className="w-3.5 h-3.5" />,
+                  },
+                ] as Array<{
+                  id: WorkspaceTab;
+                  label: string;
+                  testId?: string;
+                  icon: React.ReactNode;
+                }>
+              ).map((tab) => {
+                const isSelected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    data-testid={tab.testId}
+                    onClick={() => onSelectTab(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)] shadow-xs'
+                        : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)] border border-transparent'
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex items-center gap-2">
@@ -490,11 +580,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectMemberFilter(null)}
-                  className="px-3 py-1.5 text-xs text-sky-300 bg-sky-500/15 border border-sky-500/30 rounded-lg hover:bg-sky-500/25 cursor-pointer whitespace-nowrap"
+                  className="px-3 py-1.5 text-xs font-medium text-[var(--accent-text)] bg-[var(--accent-soft)] border border-[var(--accent-border)] rounded-lg hover:brightness-110 cursor-pointer whitespace-nowrap"
                 >
                   Filtro: {selectedMemberFilter} ✕
                 </button>
               )}
+
+              {notificationsSlot}
 
               {activeTab === 'recursos' ? (
                 <motion.button
@@ -502,7 +594,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.97 }}
                   onClick={onOpenAddResourceModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5]" />
                   <span>+ Añadir Enlace</span>
@@ -513,7 +605,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.97 }}
                   onClick={() => onOpenNewTaskModal('Por Hacer')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5]" />
                   <span>+ Nueva Tarea</span>
@@ -534,14 +626,83 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.18 }}
-              className="space-y-4 md:space-y-0"
+              className="space-y-4"
             >
+              {/* Barra compacta de búsqueda y filtros rápidos */}
+              <div
+                data-testid="task-filter-bar"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-[var(--card-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] shadow-xs"
+              >
+                <div className="relative flex-1 min-w-0 sm:max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-[var(--app-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar tarea o responsable..."
+                    aria-label="Buscar tarea o responsable"
+                    data-testid="task-search-input"
+                    className="w-full min-h-[38px] pl-8 pr-8 py-1.5 text-xs bg-[var(--app-input)] border border-[var(--app-border)] rounded-lg text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--app-text-muted)] hover:text-[var(--app-text)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Filtros rápidos de tareas"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'Todas' },
+                      { id: 'mine', label: 'Mis tareas' },
+                      { id: 'rejected', label: 'Por corregir' },
+                      { id: 'urgent', label: 'Urgentes' },
+                    ] as Array<{ id: QuickTaskFilter; label: string }>
+                  ).map((item) => {
+                    const active = quickFilter === item.id;
+                    const isRejectedBtn = item.id === 'rejected';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setQuickFilter(item.id)}
+                        data-testid={`quick-filter-${item.id}`}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                          active
+                            ? isRejectedBtn
+                              ? 'bg-rose-500/20 text-rose-700 dark:text-rose-200 border border-rose-500/50'
+                              : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)]'
+                            : 'bg-[var(--app-canvas)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        {isRejectedBtn && rejectedCount > 0 && (
+                          <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-rose-500 text-white">
+                            {rejectedCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Selector de Estado de Tareas en Celular (1 columna limpia a la vez) */}
               <div
                 role="tablist"
                 aria-label="Seleccionar estado de tareas"
                 data-testid="mobile-status-selector"
-                className="grid grid-cols-3 gap-1 p-1 bg-[#0F1623]/95 border border-slate-800/90 rounded-xl md:hidden"
+                className="grid grid-cols-3 gap-1 p-1 bg-[var(--app-surface)] border border-[var(--app-border)] rounded-[var(--card-radius)] md:hidden"
               >
                 {COLUMNS.map((col) => {
                   const count = filteredTasks.filter(
@@ -557,14 +718,16 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       onClick={() => setMobileStatusTab(col.status)}
                       className={`min-h-[44px] px-2 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                         isActive
-                          ? 'bg-[#18253C] text-sky-300 shadow-xs border border-sky-500/30'
-                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] shadow-xs border border-[var(--accent-border)]'
+                          : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)] border border-transparent'
                       }`}
                     >
                       <span className="truncate">{col.title}</span>
                       <span
                         className={`font-mono text-[11px] tabular-nums ${
-                          isActive ? 'text-sky-200' : 'text-slate-500'
+                          isActive
+                            ? 'text-[var(--accent-text)]'
+                            : 'text-[var(--app-text-muted)]'
                         }`}
                       >
                         {count}
@@ -574,7 +737,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 })}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-[var(--col-gap)] items-start">
               {COLUMNS.map((col) => {
                 const columnTasks = filteredTasks.filter(
                   (t) => t.status === col.status
@@ -588,37 +751,37 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     data-testid={`kanban-col-${col.status}`}
                     className={`${
                       isVisibleOnMobile ? 'flex' : 'hidden md:flex'
-                    } rounded-2xl bg-[#0F1623]/75 backdrop-blur-md border border-slate-800/80 flex-col min-h-[260px] md:min-h-[420px]`}
+                    } rounded-[var(--panel-radius)] bg-[var(--app-surface)]/92 backdrop-blur-md border border-[var(--app-border)] flex-col min-h-[260px] md:min-h-[420px] shadow-xs`}
                   >
-                    <div className="px-4 py-3.5 border-b border-slate-800/80 flex items-center justify-between gap-2">
+                    <div className="px-4 py-3.5 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         {getColumnIcon(col.status)}
-                        <h2 className="font-display text-sm font-semibold text-slate-100">
+                        <h2 className="font-display text-sm font-semibold text-[var(--app-text)]">
                           {col.title}
                         </h2>
                       </div>
-                      <span className="font-mono text-xs font-semibold tabular-nums text-slate-400 px-2 py-0.5 bg-slate-800/60 rounded-md">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[var(--app-text-muted)] px-2 py-0.5 bg-[var(--app-card)] border border-[var(--app-border)] rounded-md">
                         {columnTasks.length}
                       </span>
                     </div>
 
-                    <div className="p-3.5 space-y-3 flex-1">
+                    <div className="p-3.5 space-y-[var(--stack-gap)] flex-1">
                       <AnimatePresence initial={false}>
                         {columnTasks.length === 0 ? (
                           <motion.div
                             key="empty-col"
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
-                            className="p-6 text-center rounded-xl border border-dashed border-slate-800/70 space-y-2"
+                            className="p-6 text-center rounded-[var(--card-radius)] border border-dashed border-[var(--app-border-strong)] space-y-2"
                           >
-                            <p className="text-xs text-slate-400">
+                            <p className="text-xs text-[var(--app-text-muted)]">
                               Sin tareas en {col.title}
                             </p>
                             {col.status !== 'Terminado' && (
                               <button
                                 type="button"
                                 onClick={() => onOpenNewTaskModal(col.status)}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Agregar tarea</span>
@@ -674,8 +837,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 data-rejected={rejected ? 'true' : 'false'}
                                 className={
                                   rejected
-                                    ? 'task-rejected-pulse p-4 rounded-xl bg-rose-950/35 border-2 border-rose-500/80 transition-colors space-y-3 shadow-xs'
-                                    : 'p-4 rounded-xl bg-[#151F32] border border-slate-800/90 hover:border-sky-500/35 transition-colors space-y-3 shadow-xs'
+                                    ? 'task-rejected-pulse p-[var(--card-pad)] rounded-[var(--card-radius)] border-2 border-rose-500/80 transition-colors space-y-3 shadow-xs'
+                                    : 'p-[var(--card-pad)] rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] hover:border-[var(--accent-border)] transition-colors space-y-3 shadow-xs'
                                 }
                               >
                                 {/* Alerta visual roja si la entrega fue rechazada (#7) */}
@@ -685,14 +848,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                     className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 flex items-start justify-between gap-2"
                                   >
                                     <div className="min-w-0 space-y-0.5">
-                                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-rose-200">
-                                        <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-200">
+                                        <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
                                         <span>
                                           Rechazada · requiere corrección
                                         </span>
                                       </span>
                                       {task.evidenceReviewNote && (
-                                        <p className="text-[11px] text-rose-200/90 leading-snug">
+                                        <p className="text-[11px] text-rose-700 dark:text-rose-200/90 leading-snug">
                                           “{task.evidenceReviewNote}”
                                         </p>
                                       )}
@@ -703,7 +866,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         onClick={() =>
                                           onOpenEditTaskModal(task)
                                         }
-                                        className="min-h-[34px] px-2.5 py-1 rounded-md bg-rose-500 hover:bg-rose-400 text-[11px] font-semibold text-white transition-colors shrink-0 cursor-pointer"
+                                        className="min-h-[34px] px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-[11px] font-semibold text-white transition-colors shrink-0 cursor-pointer"
                                       >
                                         Corregir
                                       </button>
@@ -713,7 +876,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
                                 {/* 1. Título y acciones de edición / nota / eliminar */}
                                 <div className="flex items-start justify-between gap-2">
-                                  <h3 className="font-display text-sm font-semibold text-slate-100 leading-snug">
+                                  <h3 className="font-display text-sm font-semibold text-[var(--app-text)] leading-snug">
                                     {task.title}
                                   </h3>
                                   <div className="flex items-center gap-0.5 shrink-0">
@@ -726,7 +889,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         aria-label={`Corregir o editar tarea ${task.title}`}
                                         title="Corregir tarea enviada"
                                         data-testid={`edit-task-btn-${task.id}`}
-                                        className="p-1.5 rounded-md text-slate-400 hover:text-sky-300 hover:bg-slate-800/70 transition-colors cursor-pointer"
+                                        className="p-1.5 rounded-md text-[var(--app-text-muted)] hover:text-[var(--accent-text)] hover:bg-[var(--app-card-hover)] transition-colors cursor-pointer"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
@@ -742,8 +905,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         data-testid={`note-task-btn-${task.id}`}
                                         className={`p-1.5 rounded-md transition-colors cursor-pointer ${
                                           task.coordinatorNote
-                                            ? 'text-sky-300 hover:bg-sky-500/15'
-                                            : 'text-slate-400 hover:text-sky-300 hover:bg-slate-800/70'
+                                            ? 'text-[var(--accent-text)] hover:bg-[var(--accent-soft)]'
+                                            : 'text-[var(--app-text-muted)] hover:text-[var(--accent-text)] hover:bg-[var(--app-card-hover)]'
                                         }`}
                                       >
                                         <MessageSquarePlus className="w-3.5 h-3.5" />
@@ -754,7 +917,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         type="button"
                                         onClick={() => onDeleteTask(task.id)}
                                         aria-label={`Eliminar tarea ${task.title}`}
-                                        className="p-1.5 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                        className="p-1.5 rounded-md text-[var(--app-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -763,18 +926,19 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 </div>
 
                                 {/* 2. Avatar + Responsable y Fecha */}
-                                <div className="flex items-center justify-between gap-2 text-xs text-slate-400 whitespace-nowrap">
+                                <div className="flex items-center justify-between gap-2 text-xs text-[var(--app-text-muted)] whitespace-nowrap">
                                   <div className="flex items-center gap-2 min-w-0">
                                     <StudentAvatar
                                       name={task.assignee}
                                       size="sm"
+                                      isSelf={isMeName(task.assignee)}
                                     />
-                                    <span className="text-slate-200 font-medium truncate">
+                                    <span className="text-[var(--app-text-secondary)] font-medium truncate">
                                       {task.assignee}
                                     </span>
                                   </div>
-                                  <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-slate-400 shrink-0">
-                                    <Calendar className="w-3 h-3 text-slate-500" />
+                                  <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--app-text-muted)] shrink-0">
+                                    <Calendar className="w-3 h-3 opacity-75" />
                                     <span>{formatShortDate(task.dueDate)}</span>
                                   </span>
                                 </div>
@@ -783,13 +947,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 {task.coordinatorNote && (
                                   <div
                                     data-testid={`coordinator-note-${task.id}`}
-                                    className="p-2.5 rounded-lg bg-[#0D1526] border border-sky-500/25 space-y-0.5"
+                                    className="p-2.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] space-y-0.5"
                                   >
-                                    <span className="text-[10px] font-semibold text-sky-300 block">
+                                    <span className="text-[10px] font-semibold text-[var(--accent-text)] block">
                                       Nota de{' '}
                                       {task.coordinatorNoteBy || creatorName}
                                     </span>
-                                    <p className="text-[11px] text-slate-200 leading-snug">
+                                    <p className="text-[11px] text-[var(--app-text)] leading-snug">
                                       {task.coordinatorNote}
                                     </p>
                                   </div>
@@ -803,9 +967,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                       onClick={() =>
                                         toggleExpandChecklist(task.id)
                                       }
-                                      className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 text-xs text-[var(--app-text-muted)] hover:text-[var(--app-text)] transition-colors cursor-pointer"
                                     >
-                                      <CheckSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                      <CheckSquare className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
                                       {subtasks.length > 0 ? (
                                         <span className="font-mono text-[11px] tabular-nums">
                                           Pasos: {doneSubtasks}/
@@ -824,14 +988,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                     </button>
 
                                     {subtasks.length > 0 && (
-                                      <div className="w-16 h-1 bg-slate-800 rounded-full overflow-hidden shrink-0">
+                                      <div className="w-16 h-1 bg-[var(--app-border)] rounded-full overflow-hidden shrink-0">
                                         <motion.div
                                           initial={false}
                                           animate={{ width: `${subtaskPct}%` }}
                                           className={`h-full ${
                                             subtaskPct === 100
-                                              ? 'bg-emerald-400'
-                                              : 'bg-sky-400'
+                                              ? 'bg-emerald-500'
+                                              : 'bg-[var(--accent-primary)]'
                                           }`}
                                         />
                                       </div>
@@ -847,7 +1011,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         transition={{ duration: 0.16 }}
                                         className="overflow-hidden"
                                       >
-                                        <div className="mt-2 pt-2 border-t border-slate-800/70 space-y-1.5">
+                                        <div className="mt-2 pt-2 border-t border-[var(--app-border)] space-y-1.5">
                                           {subtasks.map((st) => (
                                             <button
                                               key={st.id}
@@ -855,17 +1019,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                               onClick={() =>
                                                 onToggleSubtask(task.id, st.id)
                                               }
-                                              className="w-full flex items-center gap-2 text-left text-xs py-1 text-slate-300 hover:text-white cursor-pointer"
+                                              className="w-full flex items-center gap-2 text-left text-xs py-1 text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                                             >
                                               {st.completed ? (
-                                                <CheckSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                                <CheckSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                               ) : (
-                                                <Square className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                                <Square className="w-3.5 h-3.5 text-[var(--app-text-muted)] shrink-0" />
                                               )}
                                               <span
                                                 className={
                                                   st.completed
-                                                    ? 'line-through text-slate-500'
+                                                    ? 'line-through text-[var(--app-text-muted)]'
                                                     : ''
                                                 }
                                               >
@@ -896,11 +1060,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                               }
                                               placeholder="Nuevo paso..."
                                               aria-label={`Nuevo paso para ${task.title}`}
-                                              className="flex-1 px-2.5 py-1 text-xs bg-[#0B0F17] border border-slate-800 rounded-md text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                                              className="flex-1 px-2.5 py-1 text-xs bg-[var(--app-input)] border border-[var(--app-border)] rounded-md text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                                             />
                                             <button
                                               type="submit"
-                                              className="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 rounded-md cursor-pointer shrink-0"
+                                              className="px-2.5 py-1 text-xs font-semibold bg-[var(--accent-soft)] hover:brightness-110 text-[var(--accent-text)] border border-[var(--accent-border)] rounded-md cursor-pointer shrink-0"
                                             >
                                               +
                                             </button>
@@ -922,7 +1086,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                       onClick={() =>
                                         toggleExpandHistory(task.id)
                                       }
-                                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-300/90 hover:text-sky-200 cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
                                     >
                                       <Lock className="w-3 h-3 shrink-0" />
                                       <span>
@@ -936,27 +1100,27 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                       )}
                                     </button>
                                     {isHistoryExpanded && (
-                                      <div className="mt-2 p-2.5 rounded-lg bg-[#0B0F17] border border-slate-800 space-y-2">
-                                        <span className="text-[10px] text-slate-500 block">
+                                      <div className="mt-2 p-2.5 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] space-y-2">
+                                        <span className="text-[10px] text-[var(--app-text-muted)] block">
                                           Solo visible para quien editó y el
                                           creador del grupo
                                         </span>
                                         {visibleEdits.slice(0, 4).map((rec) => (
                                           <div
                                             key={rec.id}
-                                            className="text-[11px] space-y-0.5 border-t border-slate-800/70 pt-1.5 first:border-t-0 first:pt-0"
+                                            className="text-[11px] space-y-0.5 border-t border-[var(--app-border)] pt-1.5 first:border-t-0 first:pt-0"
                                           >
                                             <div className="flex items-center justify-between gap-2">
-                                              <span className="font-medium text-slate-200 truncate">
+                                              <span className="font-medium text-[var(--app-text)] truncate">
                                                 {rec.editorName}
                                               </span>
-                                              <span className="font-mono text-[10px] tabular-nums text-sky-300 shrink-0">
+                                              <span className="font-mono text-[10px] tabular-nums text-[var(--accent-text)] shrink-0">
                                                 {formatExactTimeWithSeconds(
                                                   rec.editedAt
                                                 )}
                                               </span>
                                             </div>
-                                            <p className="text-[10px] text-slate-400 leading-snug">
+                                            <p className="text-[10px] text-[var(--app-text-muted)] leading-snug">
                                               {rec.summary}
                                             </p>
                                           </div>
@@ -970,20 +1134,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 {!rejected &&
                                   hasEvidence &&
                                   task.evidenceReviewNote && (
-                                    <p className="text-[11px] text-slate-400 italic truncate">
+                                    <p className="text-[11px] text-[var(--app-text-muted)] italic truncate">
                                       “{task.evidenceReviewNote}”
                                     </p>
                                   )}
 
                                 {/* 4. Botón de Evidencia / Revisión y Cambio de Columna (solo creador) */}
-                                <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                                <div className="pt-2.5 border-t border-[var(--app-border)] flex flex-wrap items-center justify-between gap-2">
                                   {safeEvidenceUrl ? (
                                     <div className="flex items-center gap-1.5 min-w-0">
                                       <a
                                         href={safeEvidenceUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
                                       >
                                         <span>Ver evidencia</span>
                                         <ExternalLink className="w-3 h-3 shrink-0" />
@@ -999,12 +1163,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                             ? 'Aprobar, rechazar o cambiar evidencia'
                                             : 'Ver estado o cambiar evidencia'
                                         }
-                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] transition-colors cursor-pointer shrink-0 ${
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
                                           reviewState === 'verificada'
-                                            ? 'text-emerald-300 hover:bg-emerald-500/15'
+                                            ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
                                             : rejected
-                                            ? 'text-rose-300 hover:bg-rose-500/15'
-                                            : 'text-sky-300 hover:bg-sky-500/15'
+                                            ? 'text-rose-700 dark:text-rose-300 hover:bg-rose-500/15'
+                                            : 'text-[var(--accent-text)] hover:bg-[var(--accent-soft)]'
                                         }`}
                                       >
                                         {reviewState === 'verificada' ? (
@@ -1035,7 +1199,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                       onClick={() =>
                                         onOpenAttachEvidenceModal(task)
                                       }
-                                      className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
                                     >
                                       <Link2 className="w-3.5 h-3.5 shrink-0" />
                                       <span>+ Evidencia</span>
@@ -1066,9 +1230,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                             className={`min-h-[32px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                                               targetSt === 'Terminado'
                                                 ? hasEvidence
-                                                  ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                                                  : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                                  ? 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/28'
+                                                  : 'bg-amber-500/18 text-amber-800 dark:text-amber-300 hover:bg-amber-500/28'
+                                                : 'bg-[var(--app-surface)] hover:bg-[var(--app-card-hover)] text-[var(--app-text-secondary)] border border-[var(--app-border)]'
                                             }`}
                                           >
                                             {targetSt}
@@ -1078,7 +1242,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                   ) : (
                                     <span
                                       data-testid={`member-status-locked-${task.id}`}
-                                      className="text-[10px] text-slate-500"
+                                      className="text-[10px] text-[var(--app-text-muted)]"
                                     >
                                       Solo el creador cambia estado
                                     </span>
@@ -1109,12 +1273,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               className="max-w-4xl mx-auto space-y-6"
             >
               {/* Barra de Exportación al Calendario del Celular (#8) */}
-              <div className="p-4 rounded-2xl bg-[#111827]/90 border border-sky-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--accent-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
                 <div className="space-y-0.5 min-w-0">
-                  <h2 className="font-display text-sm font-bold text-slate-100">
+                  <h2 className="font-display text-sm font-bold text-[var(--app-text)]">
                     Guardar fechas en el calendario de tu celular
                   </h2>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--app-text-muted)]">
                     Compatible con Google Calendar, Apple y Samsung, con
                     recordatorio automático 1 día antes.
                   </p>
@@ -1132,7 +1296,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       buildGroupIcsContent(activeGroup)
                     );
                   }}
-                  className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-xs font-semibold text-slate-950 transition-colors cursor-pointer shrink-0 active:scale-95"
+                  className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[var(--card-radius)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-xs font-semibold text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 active:scale-95"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>Guardar todas (.ics)</span>
@@ -1141,40 +1305,40 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
               {/* Resumen Cronológico */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800 flex items-center justify-between">
+                <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border)] flex items-center justify-between shadow-xs">
                   <div>
-                    <span className="text-xs text-slate-400 block">
+                    <span className="text-xs text-[var(--app-text-muted)] block">
                       Entregas próximas (≤ 3 días)
                     </span>
-                    <span className="font-display text-lg font-bold text-amber-300 mt-0.5 block">
+                    <span className="font-display text-lg font-bold text-amber-700 dark:text-amber-300 mt-0.5 block">
                       {deadlineBuckets.urgentOrSoon.length} por entregar
                     </span>
                   </div>
-                  <Clock className="w-5 h-5 text-amber-400 shrink-0" />
+                  <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800 flex items-center justify-between">
+                <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border)] flex items-center justify-between shadow-xs">
                   <div>
-                    <span className="text-xs text-slate-400 block">
+                    <span className="text-xs text-[var(--app-text-muted)] block">
                       Programadas más adelante
                     </span>
-                    <span className="font-display text-lg font-bold text-sky-300 mt-0.5 block">
+                    <span className="font-display text-lg font-bold text-[var(--accent-text)] mt-0.5 block">
                       {deadlineBuckets.upcoming.length} en agenda
                     </span>
                   </div>
-                  <Calendar className="w-5 h-5 text-sky-400 shrink-0" />
+                  <Calendar className="w-5 h-5 text-[var(--accent-text)] shrink-0" />
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#111827]/90 border border-slate-800 flex items-center justify-between">
+                <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border)] flex items-center justify-between shadow-xs">
                   <div>
-                    <span className="text-xs text-slate-400 block">
+                    <span className="text-xs text-[var(--app-text-muted)] block">
                       Entregas terminadas
                     </span>
-                    <span className="font-display text-lg font-bold text-emerald-400 mt-0.5 block">
+                    <span className="font-display text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 block">
                       {deadlineBuckets.completed.length} con evidencia
                     </span>
                   </div>
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 </div>
               </div>
 
@@ -1202,28 +1366,28 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 <section
                   key={section.id}
                   aria-label={section.title}
-                  className="rounded-2xl bg-[#0F1623]/85 border border-slate-800/90 overflow-hidden"
+                  className="rounded-[var(--panel-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] overflow-hidden shadow-xs"
                 >
-                  <div className="px-5 py-3.5 border-b border-slate-800/80 flex items-center justify-between gap-2">
+                  <div className="px-5 py-3.5 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
                     <div>
-                      <h2 className="font-display text-sm font-bold text-slate-100">
+                      <h2 className="font-display text-sm font-bold text-[var(--app-text)]">
                         {section.title}
                       </h2>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-[var(--app-text-muted)]">
                         {section.subtitle}
                       </p>
                     </div>
-                    <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">
+                    <span className="font-mono text-xs font-semibold tabular-nums text-[var(--app-text-muted)]">
                       {section.items.length}
                     </span>
                   </div>
 
                   {section.items.length === 0 ? (
-                    <div className="p-5 text-xs text-slate-400 text-center">
+                    <div className="p-5 text-xs text-[var(--app-text-muted)] text-center">
                       No hay tareas en este grupo de fechas.
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-800/70">
+                    <div className="divide-y divide-[var(--app-border)]">
                       {section.items.map((task) => {
                         const badge = getDeadlineBadgeInfo(
                           task.dueDate,
@@ -1245,24 +1409,24 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             key={task.id}
                             className={`px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 transition-colors ${
                               rejected
-                                ? 'bg-rose-950/25 hover:bg-rose-950/35'
-                                : 'hover:bg-[#141E30]/60'
+                                ? 'bg-rose-500/10 hover:bg-rose-500/15'
+                                : 'hover:bg-[var(--app-card-hover)]'
                             }`}
                           >
                             <div className="flex items-center gap-3.5 min-w-0 flex-1">
                               {/* Fecha Destacada */}
-                              <div className="w-16 text-center py-1.5 px-2 rounded-xl bg-[#152036] border border-slate-700/70 shrink-0">
-                                <span className="font-mono text-xs font-bold text-sky-300 block tabular-nums">
+                              <div className="w-16 text-center py-1.5 px-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border-strong)] shrink-0">
+                                <span className="font-mono text-xs font-bold text-[var(--accent-text)] block tabular-nums">
                                   {formatShortDate(task.dueDate)}
                                 </span>
                                 <span
                                   className={`text-[10px] font-medium block ${
                                     badge.tone === 'urgent' ||
                                     badge.tone === 'soon'
-                                      ? 'text-amber-300'
+                                      ? 'text-amber-700 dark:text-amber-300'
                                       : badge.tone === 'done'
-                                      ? 'text-emerald-400'
-                                      : 'text-slate-400'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-[var(--app-text-muted)]'
                                   }`}
                                 >
                                   {badge.label}
@@ -1270,14 +1434,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                               </div>
 
                               <div className="min-w-0 flex-1 space-y-1">
-                                <h3 className="font-display text-sm font-semibold text-slate-100 truncate">
+                                <h3 className="font-display text-sm font-semibold text-[var(--app-text)] truncate">
                                   {task.title}
                                 </h3>
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
-                                  <span className="inline-flex items-center gap-1.5 text-slate-300">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--app-text-muted)]">
+                                  <span className="inline-flex items-center gap-1.5 text-[var(--app-text-secondary)]">
                                     <StudentAvatar
                                       name={task.assignee}
                                       size="xs"
+                                      isSelf={isMeName(task.assignee)}
                                     />
                                     <span>{task.assignee}</span>
                                   </span>
@@ -1286,7 +1451,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                   {rejected ? (
                                     <>
                                       <span aria-hidden="true">·</span>
-                                      <span className="text-rose-300 font-medium">
+                                      <span className="text-rose-700 dark:text-rose-300 font-medium">
                                         Rechazada
                                       </span>
                                     </>
@@ -1297,8 +1462,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         <span
                                           className={
                                             reviewState === 'verificada'
-                                              ? 'text-emerald-400 font-medium'
-                                              : 'text-sky-300'
+                                              ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                                              : 'text-[var(--accent-text)]'
                                           }
                                         >
                                           {reviewState === 'verificada'
@@ -1321,7 +1486,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     data-testid={`gcal-link-${task.id}`}
-                                    className="min-h-[44px] sm:min-h-[34px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-[#162238] hover:bg-[#1D2D49] border border-sky-500/30 text-xs font-medium text-sky-300 transition-colors whitespace-nowrap"
+                                    className="min-h-[44px] sm:min-h-[34px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--accent-soft)] hover:brightness-110 border border-[var(--accent-border)] text-xs font-medium text-[var(--accent-text)] transition-all whitespace-nowrap"
                                   >
                                     <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
                                     <span>Google Calendar</span>
@@ -1335,7 +1500,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                         buildTaskIcsContent(task, activeGroup)
                                       )
                                     }
-                                    className="min-h-[44px] sm:min-h-[34px] inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                                    className="min-h-[44px] sm:min-h-[34px] inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border-strong)] text-xs font-medium text-[var(--app-text-secondary)] transition-colors cursor-pointer whitespace-nowrap"
                                   >
                                     <Download className="w-3.5 h-3.5 shrink-0" />
                                     <span>.ics</span>
@@ -1347,7 +1512,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 onClick={() =>
                                   onOpenAttachEvidenceModal(task)
                                 }
-                                className="min-h-[44px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 rounded-lg bg-[#162238] hover:bg-[#1D2D49] border border-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                                className="min-h-[44px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border-strong)] text-xs font-medium text-[var(--app-text)] transition-colors cursor-pointer whitespace-nowrap"
                               >
                                 {hasEvidence
                                   ? isCreator
@@ -1361,7 +1526,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                   onClick={() =>
                                     onAttemptStatusChange(task, 'Terminado')
                                   }
-                                  className="min-h-[44px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-xs font-semibold text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                                  className="min-h-[44px] sm:min-h-[34px] px-3 py-2 sm:py-1.5 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/28 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                   Terminar
                                 </button>
@@ -1417,26 +1582,28 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               transition={{ duration: 0.18 }}
               className="max-w-3xl mx-auto space-y-6"
             >
-              <div className="p-4 rounded-2xl bg-[#0F1623] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
+              <div className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] flex flex-wrap items-center justify-between gap-4 shadow-xs">
                 <div className="flex items-center gap-3">
                   {equity.isBalanced ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   ) : (
-                    <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                    <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                   )}
                   <div>
-                    <h2 className="font-display text-sm font-bold text-slate-100">
+                    <h2 className="font-display text-sm font-bold text-[var(--app-text)]">
                       {equity.label}
                     </h2>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[var(--app-text-muted)]">
                       Creador del grupo:{' '}
-                      <strong className="text-sky-300">{creatorName}</strong> ·
-                      Solo el creador puede mover estados, aprobar entregas o
+                      <strong className="text-[var(--accent-text)]">
+                        {creatorName}
+                      </strong>{' '}
+                      · Solo el creador puede mover estados, aprobar entregas o
                       expulsar integrantes.
                     </p>
                   </div>
                 </div>
-                <Scale className="w-5 h-5 text-slate-500 hidden sm:block" />
+                <Scale className="w-5 h-5 text-[var(--app-text-muted)] hidden sm:block" />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1450,20 +1617,24 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     <motion.div
                       key={w.member}
                       whileHover={{ y: -2 }}
-                      className="p-4 rounded-2xl bg-[#131C2E] border border-slate-800/90 space-y-3.5"
+                      className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-card)] border border-[var(--app-border)] space-y-3.5 shadow-xs"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <StudentAvatar name={w.member} size="lg" />
+                          <StudentAvatar
+                            name={w.member}
+                            size="lg"
+                            isSelf={isMeName(w.member)}
+                          />
                           <div className="min-w-0">
-                            <span className="font-display font-semibold text-base text-slate-100 block truncate">
+                            <span className="font-display font-semibold text-base text-[var(--app-text)] block truncate">
                               {w.member}
                             </span>
                             <span
                               className={`text-xs block ${
                                 isMemberCreator
-                                  ? 'text-sky-300 font-medium'
-                                  : 'text-slate-400'
+                                  ? 'text-[var(--accent-text)] font-medium'
+                                  : 'text-[var(--app-text-muted)]'
                               }`}
                             >
                               {isMemberCreator
@@ -1472,22 +1643,22 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             </span>
                           </div>
                         </div>
-                        <span className="font-mono text-sm font-bold text-sky-400 tabular-nums shrink-0">
+                        <span className="font-mono text-sm font-bold text-[var(--accent-text)] tabular-nums shrink-0">
                           {w.totalAssigned}{' '}
                           {w.totalAssigned === 1 ? 'tarea' : 'tareas'}
                         </span>
                       </div>
 
-                      <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                      <div className="w-full h-1.5 bg-[var(--app-border)] rounded-full overflow-hidden">
                         <motion.div
                           initial={false}
                           animate={{ width: `${w.sharePercentage}%` }}
                           transition={{ duration: 0.35 }}
-                          className="h-full bg-sky-400"
+                          className="h-full bg-[var(--accent-primary)]"
                         />
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono tabular-nums">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
                         <span>
                           {w.completed} listas · {w.inProgress} en curso ·{' '}
                           {w.todo} pend.
@@ -1498,54 +1669,82 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             onSelectMemberFilter(w.member);
                             onSelectTab('tareas');
                           }}
-                          className="text-sky-400 hover:underline font-sans cursor-pointer shrink-0 whitespace-nowrap"
+                          className="text-[var(--accent-text)] hover:underline font-sans cursor-pointer shrink-0 whitespace-nowrap"
                         >
                           Ver tareas →
                         </button>
                       </div>
 
-                      {/* Expulsar estudiante (permiso exclusivo del creador, #3) */}
-                      {isCreator && !isMemberCreator && (
-                        <div className="pt-2.5 border-t border-slate-800/80">
-                          {isConfirmingKick ? (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] text-rose-300">
-                                ¿Expulsar del grupo?
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmKickMember(null)}
-                                  className="min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] text-slate-300 hover:text-white bg-slate-800 cursor-pointer"
-                                >
-                                  Cancelar
-                                </button>
-                                <button
-                                  type="button"
-                                  data-testid={`confirm-kick-${w.member}`}
-                                  onClick={() => {
-                                    onKickMember(w.member);
-                                    setConfirmKickMember(null);
-                                  }}
-                                  className="min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white bg-rose-500 hover:bg-rose-400 cursor-pointer"
-                                >
-                                  Confirmar
-                                </button>
-                              </div>
+                      {/* Controles exclusivos del creador sobre el integrante (#3 y transferir creador) */}
+                      {isCreator &&
+                        !isMemberCreator &&
+                        (() => {
+                          const matchedTransferable = transferableMembers.find(
+                            (tm) =>
+                              tm.displayName.trim().toLowerCase() ===
+                              w.member.trim().toLowerCase()
+                          );
+                          return (
+                            <div className="pt-2.5 border-t border-[var(--app-border)] space-y-2">
+                              {isConfirmingKick ? (
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] text-rose-700 dark:text-rose-300">
+                                    ¿Expulsar del grupo?
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmKickMember(null)}
+                                      className="min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-surface)] border border-[var(--app-border)] cursor-pointer"
+                                    >
+                                      Cancelar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`confirm-kick-${w.member}`}
+                                      onClick={() => {
+                                        onKickMember(w.member);
+                                        setConfirmKickMember(null);
+                                      }}
+                                      className="min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white bg-rose-600 hover:bg-rose-500 cursor-pointer"
+                                    >
+                                      Confirmar
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {matchedTransferable && (
+                                    <button
+                                      type="button"
+                                      data-testid={`make-creator-btn-${w.member}`}
+                                      onClick={() =>
+                                        onOpenTransferCreatorModal(
+                                          matchedTransferable.uid
+                                        )
+                                      }
+                                      className="min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 text-xs font-medium text-amber-800 dark:text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Crown className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Hacer creador</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    data-testid={`kick-member-btn-${w.member}`}
+                                    onClick={() =>
+                                      setConfirmKickMember(w.member)
+                                    }
+                                    className="min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors cursor-pointer whitespace-nowrap"
+                                  >
+                                    <UserMinus className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Expulsar</span>
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                          ) : (
-                            <button
-                              type="button"
-                              data-testid={`kick-member-btn-${w.member}`}
-                              onClick={() => setConfirmKickMember(w.member)}
-                              className="min-h-[38px] w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-medium text-rose-300 transition-colors cursor-pointer"
-                            >
-                              <UserMinus className="w-3.5 h-3.5 shrink-0" />
-                              <span>Expulsar del grupo</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
+                          );
+                        })()}
                     </motion.div>
                   );
                 })}
@@ -1554,32 +1753,130 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               {isCreator ? (
                 <form
                   onSubmit={handleAddMemberSubmit}
-                  className="p-4 rounded-2xl bg-[#0F1623] border border-slate-800 flex flex-wrap items-center gap-3"
+                  className="p-4 rounded-[var(--panel-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] space-y-3 shadow-xs"
                 >
-                  <UserPlus className="w-4 h-4 text-sky-400 shrink-0" />
-                  <label htmlFor="add-team-member-input" className="sr-only">
-                    Nombre del nuevo integrante
-                  </label>
-                  <input
-                    id="add-team-member-input"
-                    type="text"
-                    maxLength={PROJECT_LIMITS.MEMBER_NAME_MAX}
-                    value={newMemberName}
-                    onChange={(e) => setNewMemberName(e.target.value)}
-                    placeholder="Agregar otro integrante al grupo (Nombre y apellido)..."
-                    className="flex-1 min-w-[200px] px-3 py-2.5 text-xs bg-[#0B0F17] border border-slate-800 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer shrink-0"
-                  >
-                    + Añadir Integrante
-                  </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <h3 className="font-display text-xs font-bold text-[var(--app-text)] flex items-center gap-1.5">
+                        <UserPlus className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                        <span>Añadir integrante por correo verificado</span>
+                      </h3>
+                      <p className="text-[11px] text-[var(--app-text-muted)]">
+                        Verificaremos automáticamente que tu compañero ya tenga
+                        una cuenta registrada antes de sumarlo al equipo.
+                      </p>
+                    </div>
+                  </div>
+
+                  {memberAddError && (
+                    <div
+                      role="alert"
+                      data-testid="add-member-error"
+                      className="p-2.5 rounded-lg bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
+                    >
+                      {memberAddError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative flex-1 min-w-[210px]">
+                      <Mail className="w-3.5 h-3.5 text-[var(--app-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <label htmlFor="add-team-member-email" className="sr-only">
+                        Correo electrónico del compañero
+                      </label>
+                      <input
+                        id="add-team-member-email"
+                        type="email"
+                        value={newMemberEmail}
+                        onChange={(e) => {
+                          setNewMemberEmail(e.target.value);
+                          setMemberAddError('');
+                        }}
+                        placeholder="correo@ejemplo.com (cuenta ya registrada)..."
+                        data-testid="add-member-email-input"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isAddingMember}
+                      data-testid="add-member-submit-btn"
+                      className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      {isAddingMember ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Verificando...</span>
+                        </>
+                      ) : (
+                        <span>Verificar y Añadir</span>
+                      )}
+                    </button>
+                  </div>
                 </form>
               ) : (
-                <div className="p-4 rounded-2xl bg-[#0F1623]/70 border border-slate-800/80 text-xs text-slate-400 text-center">
-                  Solo el creador del grupo ({creatorName}) puede añadir o
-                  expulsar integrantes.
+                <div
+                  data-testid="leave-group-zone"
+                  className="p-4 sm:p-5 rounded-[var(--panel-radius)] bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="font-display text-sm font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <LogOut className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>Salir de este grupo</span>
+                    </h3>
+                    <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                      Solo el creador ({creatorName}) gestiona los integrantes.
+                      Si terminaste o te cambiaste de equipo, puedes salir de
+                      este grupo cuando quieras.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="leave-group-btn"
+                    onClick={onOpenLeaveGroupModal}
+                    className="min-h-[44px] px-4 py-2 rounded-[var(--card-radius)] bg-amber-500/18 hover:bg-amber-500/28 border border-amber-500/40 text-xs font-semibold text-amber-900 dark:text-amber-200 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>Salir del grupo</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Administración rápida del grupo (Editar y Transferir creador — exclusivo del creador) */}
+              {isCreator && (
+                <div
+                  data-testid="creator-group-admin-zone"
+                  className="p-4 sm:p-5 rounded-[var(--panel-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="font-display text-sm font-bold text-[var(--app-text)]">
+                      Administración del grupo
+                    </h3>
+                    <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                      Actualiza el nombre, curso o portada, o transfiere el rol
+                      de creador a otro compañero con cuenta verificada.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onOpenEditGroupModal}
+                      data-testid="equipo-edit-group-btn"
+                      className="min-h-[42px] px-3.5 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border-strong)] text-xs font-semibold text-[var(--app-text)] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      <span>Editar grupo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTransferCreatorModal()}
+                      data-testid="equipo-transfer-creator-btn"
+                      className="min-h-[42px] px-3.5 py-2 rounded-[var(--card-radius)] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-800 dark:text-amber-200 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Crown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>Transferir creador</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1587,14 +1884,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               {isCreator && (
                 <div
                   data-testid="dissolve-group-zone"
-                  className="p-4 sm:p-5 rounded-2xl bg-rose-950/20 border border-rose-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="p-4 sm:p-5 rounded-[var(--panel-radius)] bg-rose-500/10 border border-rose-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div className="space-y-1 min-w-0">
-                    <h3 className="font-display text-sm font-bold text-rose-200 flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <h3 className="font-display text-sm font-bold text-rose-700 dark:text-rose-200 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                       <span>Disolver grupo</span>
                     </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
+                    <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                       Elimina permanentemente este grupo, todas sus tareas, evidencias y el código de invitación para todo el equipo. Solo disponible para ti como creador.
                     </p>
                   </div>
@@ -1602,7 +1899,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     type="button"
                     data-testid="dissolve-group-btn"
                     onClick={onOpenDissolveGroupModal}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/50 text-xs font-semibold text-rose-200 hover:text-white transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-[var(--card-radius)] bg-rose-600/15 hover:bg-rose-600/28 border border-rose-500/50 text-xs font-semibold text-rose-700 dark:text-rose-200 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <Trash2 className="w-4 h-4 shrink-0" />
                     <span>Disolver grupo</span>

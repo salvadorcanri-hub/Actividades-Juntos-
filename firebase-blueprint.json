@@ -454,6 +454,43 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "PII-free account verification lookup keyed by SHA-256 hex hash of normalized lowercase email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated student UID matching the registered account.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name shown when verified and added to a group.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "gradeCourse": {
+          "type": "string",
+          "description": "Formatted student grade and school section.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "gradeCourse", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -464,6 +501,10 @@
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
       "description": "Split collection isolating student PII (email)."
+    },
+    "/userDirectory/{emailHash}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Exact-match SHA-256 email hash lookup to verify a student account exists before adding to a group (no PII, list disabled)."
     },
     "/groups/{groupId}": {
       "schema": { "$ref": "#/entities/SharedGroupDoc" },

@@ -20,6 +20,10 @@ import {
   AlertTriangle,
   GraduationCap,
   User,
+  Mail,
+  Loader2,
+  LogOut,
+  Crown,
 } from 'lucide-react';
 import {
   Group,
@@ -67,11 +71,19 @@ function useEscapeToClose(isOpen: boolean, onClose: () => void) {
 interface NewGroupModalProps {
   isOpen: boolean;
   creatorName: string;
+  creatorId: string;
   onClose: () => void;
+  onLookupMemberByEmail?: (
+    email: string
+  ) => Promise<{
+    user?: { uid: string; displayName: string; gradeCourse: string };
+    error?: string;
+  }>;
   onCreateGroup: (payload: {
     name: string;
     course: string;
     members: string[];
+    memberIds?: string[];
     coverUrl?: string;
   }) => Promise<void> | void;
 }
@@ -79,7 +91,9 @@ interface NewGroupModalProps {
 export const NewGroupModal: React.FC<NewGroupModalProps> = ({
   isOpen,
   creatorName,
+  creatorId,
   onClose,
+  onLookupMemberByEmail,
   onCreateGroup,
 }) => {
   const [name, setName] = useState('');
@@ -87,8 +101,11 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
   const [selectedCover, setSelectedCover] = useState<string>(
     COVER_PRESETS[2].url
   );
-  const [memberInput, setMemberInput] = useState('');
-  const [extraMembers, setExtraMembers] = useState<string[]>([]);
+  const [emailInput, setEmailInput] = useState('');
+  const [verifiedExtras, setVerifiedExtras] = useState<
+    Array<{ uid: string; displayName: string; gradeCourse: string }>
+  >([]);
+  const [isLookingUp, setIsLookingUp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -99,46 +116,74 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
       setName('');
       setCourse('');
       setSelectedCover(COVER_PRESETS[2].url);
-      setMemberInput('');
-      setExtraMembers([]);
+      setEmailInput('');
+      setVerifiedExtras([]);
+      setIsLookingUp(false);
       setIsSubmitting(false);
       setError('');
     }
   }, [isOpen]);
 
-  const handleAddMember = () => {
-    const clean = memberInput.trim();
-    if (!clean) return;
-    if (
-      clean.toLowerCase() === creatorName.trim().toLowerCase() ||
-      extraMembers.some((m) => m.toLowerCase() === clean.toLowerCase())
-    ) {
-      setError('Ese integrante ya está en la lista.');
-      return;
-    }
-    setExtraMembers([...extraMembers, clean]);
-    setMemberInput('');
+  const handleAddVerifiedMember = async () => {
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!cleanEmail || !onLookupMemberByEmail) return;
+    setIsLookingUp(true);
     setError('');
+    try {
+      const res = await onLookupMemberByEmail(cleanEmail);
+      if (res.error || !res.user) {
+        setError(
+          res.error || 'No se encontró una cuenta registrada con ese correo.'
+        );
+        return;
+      }
+      if (
+        res.user.uid === creatorId ||
+        verifiedExtras.some((m) => m.uid === res.user!.uid)
+      ) {
+        setError(`${res.user.displayName} ya está incluido(a) en este grupo.`);
+        return;
+      }
+      if (1 + verifiedExtras.length >= PROJECT_LIMITS.MAX_MEMBERS_PER_GROUP) {
+        setError(
+          `Máximo ${PROJECT_LIMITS.MAX_MEMBERS_PER_GROUP} integrantes por grupo.`
+        );
+        return;
+      }
+      setVerifiedExtras([...verifiedExtras, res.user]);
+      setEmailInput('');
+      setError('');
+    } finally {
+      setIsLookingUp(false);
+    }
   };
 
-  const handleRemoveMember = (target: string) => {
-    setExtraMembers(extraMembers.filter((m) => m !== target));
+  const handleRemoveMember = (targetUid: string) => {
+    setVerifiedExtras(verifiedExtras.filter((m) => m.uid !== targetUid));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const pendingExtra = memberInput.trim();
-    const combinedExtras = pendingExtra
-      ? Array.from(new Set([...extraMembers, pendingExtra]))
-      : extraMembers;
-    const finalMembers = Array.from(
-      new Set([creatorName.trim() || 'Creador', ...combinedExtras])
-    );
-
     if (!name.trim()) {
       setError('Escribe el nombre del grupo o trabajo.');
       return;
     }
+    if (emailInput.trim()) {
+      setError(
+        'Primero pulsa "Verificar" para validar el correo del compañero o borra ese campo.'
+      );
+      return;
+    }
+
+    const finalMembers = Array.from(
+      new Set([
+        creatorName.trim() || 'Creador',
+        ...verifiedExtras.map((m) => m.displayName),
+      ])
+    );
+    const finalMemberIds = Array.from(
+      new Set([creatorId, ...verifiedExtras.map((m) => m.uid)])
+    );
 
     setIsSubmitting(true);
     try {
@@ -146,6 +191,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
         name: name.trim(),
         course: course.trim() || 'Curso Escolar',
         members: finalMembers,
+        memberIds: finalMemberIds,
         coverUrl: selectedCover,
       });
       onClose();
@@ -164,21 +210,21 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-new-group-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FolderPlus className="w-4 h-4 text-sky-400" />
+                <FolderPlus className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
                   id="modal-new-group-title"
-                  className="font-display text-base font-bold text-slate-100"
+                  className="font-display text-base font-bold text-[var(--app-text)]"
                 >
                   Nuevo Grupo de Trabajo
                 </h2>
@@ -187,7 +233,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de nuevo grupo"
-                className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -197,7 +243,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -206,7 +252,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="group-name-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Nombre del Proyecto o Grupo *
                 </label>
@@ -220,14 +266,14 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                     setError('');
                   }}
                   placeholder="Ej. Exposición Historia o Feria de Ciencias"
-                  className="w-full px-3 py-2 text-sm bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="group-course-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Curso / Asignatura
                 </label>
@@ -238,14 +284,14 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                   value={course}
                   onChange={(e) => setCourse(e.target.value)}
                   placeholder="Ej. Ciencias Sociales"
-                  className="w-full px-3 py-2 text-sm bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               {/* Selector de Portada Fotográfica */}
               <div className="space-y-1.5">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                  <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+                <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--app-text-secondary)]">
+                  <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-text)]" />
                   <span>Imagen de portada</span>
                 </span>
                 <div className="grid grid-cols-3 gap-2">
@@ -255,11 +301,13 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                       <button
                         key={preset.id}
                         type="button"
+                        title={preset.label}
+                        aria-label={`Portada ${preset.label}`}
                         onClick={() => setSelectedCover(preset.url)}
-                        className={`relative h-14 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                        className={`relative h-14 rounded-[var(--card-radius)] overflow-hidden border-2 transition-all cursor-pointer ${
                           isPicked
-                            ? 'border-sky-400 ring-2 ring-sky-400/30'
-                            : 'border-slate-800 opacity-70 hover:opacity-100'
+                            ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-border)]'
+                            : 'border-[var(--app-border)] opacity-75 hover:opacity-100'
                         }`}
                       >
                         <GroupCoverBanner
@@ -276,57 +324,77 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
               <div className="space-y-2">
                 <label
                   htmlFor="group-member-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
-                  Integrantes ({1 + extraMembers.length})
+                  Integrantes verificados ({1 + verifiedExtras.length})
                 </label>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Al crear el grupo recibirás un código para que tus compañeros se unan desde su cuenta. También puedes anotar nombres ahora si deseas asignarles tareas de inmediato.
+                <p className="text-[11px] text-[var(--app-text-muted)] leading-relaxed">
+                  Al crear el grupo recibirás un código y un enlace directo. También puedes añadir ahora compañeros que ya tengan cuenta usando su correo electrónico.
                 </p>
 
-                <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs text-sky-200">
+                <div className="flex items-center justify-between px-2.5 py-2 rounded-[var(--card-radius)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-xs text-[var(--accent-text)]">
                   <span className="font-medium truncate">{creatorName}</span>
-                  <span className="text-[11px] text-sky-300 shrink-0">Tú · Creador</span>
+                  <span className="text-[11px] font-semibold shrink-0">Tú · Creador</span>
                 </div>
 
-                <div className="flex gap-2">
-                  <input
-                    id="group-member-input"
-                    type="text"
-                    maxLength={PROJECT_LIMITS.MEMBER_NAME_MAX}
-                    value={memberInput}
-                    onChange={(e) => setMemberInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddMember();
-                      }
-                    }}
-                    placeholder="Agregar nombre opcional..."
-                    className="flex-1 px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddMember}
-                    className="px-3 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition-colors shrink-0 cursor-pointer"
-                  >
-                    + Agregar
-                  </button>
-                </div>
+                {onLookupMemberByEmail && (
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Mail className="w-3.5 h-3.5 text-[var(--app-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="group-member-input"
+                        type="email"
+                        maxLength={160}
+                        value={emailInput}
+                        onChange={(e) => {
+                          setEmailInput(e.target.value);
+                          setError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddVerifiedMember();
+                          }
+                        }}
+                        placeholder="Correo del compañero (opcional)..."
+                        className="w-full pl-8 pr-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLookingUp || !emailInput.trim()}
+                      onClick={handleAddVerifiedMember}
+                      className="px-3 py-2 text-xs font-medium bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] text-[var(--app-text)] rounded-[var(--card-radius)] transition-colors shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                    >
+                      {isLookingUp ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <span>Verificar</span>
+                      )}
+                    </button>
+                  </div>
+                )}
 
-                {extraMembers.length > 0 && (
-                  <div className="max-h-24 overflow-y-auto space-y-1 pt-1">
-                    {extraMembers.map((m) => (
+                {verifiedExtras.length > 0 && (
+                  <div className="max-h-28 overflow-y-auto space-y-1.5 pt-1">
+                    {verifiedExtras.map((m) => (
                       <div
-                        key={m}
-                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#0B0F17] border border-slate-800 text-xs text-slate-200"
+                        key={m.uid}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--card-radius)] bg-emerald-500/10 border border-emerald-500/30 text-xs text-[var(--app-text)]"
                       >
-                        <span>{m}</span>
+                        <div className="min-w-0">
+                          <span className="font-medium block truncate">
+                            {m.displayName}
+                          </span>
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-300 block truncate">
+                            Cuenta verificada · {m.gradeCourse}
+                          </span>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => handleRemoveMember(m)}
-                          aria-label={`Quitar a ${m}`}
-                          className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                          onClick={() => handleRemoveMember(m.uid)}
+                          aria-label={`Quitar a ${m.displayName}`}
+                          className="text-[var(--app-text-muted)] hover:text-rose-500 p-1 cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -336,18 +404,18 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                 )}
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {isSubmitting ? 'Creando...' : 'Crear Grupo'}
                 </button>
@@ -365,16 +433,18 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
    ============================================================================ */
 interface JoinGroupByCodeModalProps {
   isOpen: boolean;
+  initialCode?: string;
   onClose: () => void;
   onJoinGroupByCode: (code: string) => Promise<{ error?: string }>;
 }
 
 export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
   isOpen,
+  initialCode = '',
   onClose,
   onJoinGroupByCode,
 }) => {
-  const [codeInput, setCodeInput] = useState('');
+  const [codeInput, setCodeInput] = useState(initialCode);
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState('');
 
@@ -382,11 +452,11 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setCodeInput('');
+      setCodeInput(initialCode.trim().toUpperCase());
       setIsJoining(false);
       setError('');
     }
-  }, [isOpen]);
+  }, [isOpen, initialCode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -418,21 +488,21 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-join-code-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-sky-400" />
+                <KeyRound className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
                   id="modal-join-code-title"
-                  className="font-display text-base font-bold text-slate-100"
+                  className="font-display text-base font-bold text-[var(--app-text)]"
                 >
                   Unirse a un Grupo con Código
                 </h2>
@@ -441,21 +511,21 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de código de invitación"
-                className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Escribe el código que te compartió el creador del grupo para sumarte en tiempo real a sus tareas, cronología y entregas.
               </p>
 
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -464,7 +534,7 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="join-group-code-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Código del Grupo *
                 </label>
@@ -478,22 +548,22 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
                     setError('');
                   }}
                   placeholder="Ej. EPT-482"
-                  className="w-full px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isJoining}
-                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {isJoining ? 'Buscando grupo...' : 'Unirme al Grupo'}
                 </button>
@@ -598,21 +668,21 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-new-task-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ClipboardPlus className="w-4 h-4 text-sky-400" />
+                <ClipboardPlus className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
                   id="modal-new-task-title"
-                  className="font-display text-base font-bold text-slate-100"
+                  className="font-display text-base font-bold text-[var(--app-text)]"
                 >
                   Nueva Tarea
                 </h2>
@@ -621,7 +691,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de nueva tarea"
-                className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -631,9 +701,9 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-amber-950/70 border border-amber-500/40 flex items-start gap-2 text-xs text-amber-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-amber-500/12 border border-amber-500/40 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200"
                 >
-                  <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
               )}
@@ -641,7 +711,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="task-title-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   ¿Qué hay que hacer? (Título) *
                 </label>
@@ -655,7 +725,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     setError('');
                   }}
                   placeholder="Ej. Armar diapositivas o redactar introducción"
-                  className="w-full px-3 py-2 text-sm bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
@@ -663,7 +733,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="task-assignee-select"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--app-text-secondary)]"
                   >
                     Responsable *
                   </label>
@@ -671,7 +741,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     id="task-assignee-select"
                     value={assignee}
                     onChange={(e) => setAssignee(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500"
+                    className="w-full px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                   >
                     {members.map((m) => (
                       <option key={m} value={m}>
@@ -684,7 +754,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="task-date-input"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--app-text-secondary)]"
                   >
                     Fecha de entrega
                   </label>
@@ -693,7 +763,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     type="date"
                     value={dueDate}
                     onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500 font-mono"
+                    className="w-full px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                   />
                 </div>
               </div>
@@ -702,7 +772,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="task-subtask-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Dividir en pasos / subtareas (Opcional para tareas grandes)
                 </label>
@@ -720,12 +790,12 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                       }
                     }}
                     placeholder="Ej. Buscar 3 fuentes..."
-                    className="flex-1 px-3 py-1.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                    className="flex-1 px-3 py-1.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <button
                     type="button"
                     onClick={handleAddSubtaskItem}
-                    className="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg cursor-pointer shrink-0"
+                    className="px-3 py-1.5 text-xs font-medium bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] text-[var(--app-text)] rounded-[var(--card-radius)] cursor-pointer shrink-0"
                   >
                     + Paso
                   </button>
@@ -736,7 +806,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     {subtasks.map((st, idx) => (
                       <li
                         key={idx}
-                        className="flex items-center justify-between px-2.5 py-1 text-xs bg-[#0B0F17] rounded border border-slate-800 text-slate-300"
+                        className="flex items-center justify-between px-2.5 py-1 text-xs bg-[var(--app-canvas)] rounded-[var(--card-radius)] border border-[var(--app-border)] text-[var(--app-text-secondary)]"
                       >
                         <span>• {st}</span>
                         <button
@@ -744,7 +814,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                           onClick={() =>
                             setSubtasks(subtasks.filter((_, i) => i !== idx))
                           }
-                          className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                          className="text-[var(--app-text-muted)] hover:text-rose-500 cursor-pointer"
                         >
                           ✕
                         </button>
@@ -757,7 +827,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="task-evidence-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Enlace de Evidencia (Opcional al crear, obligatorio al
                   terminar)
@@ -772,21 +842,21 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     setError('');
                   }}
                   placeholder="https://docs.google.com/..."
-                  className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                 />
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer"
                 >
                   Guardar Tarea
                 </button>
@@ -855,21 +925,21 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-add-resource-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <BookmarkPlus className="w-4 h-4 text-sky-400" />
+                <BookmarkPlus className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
                   id="modal-add-resource-title"
-                  className="font-display text-base font-bold text-slate-100"
+                  className="font-display text-base font-bold text-[var(--app-text)]"
                 >
                   Fijar Enlace en {groupName}
                 </h2>
@@ -878,7 +948,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de añadir enlace"
-                className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -888,7 +958,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -897,7 +967,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="resource-title-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Nombre del Recurso *
                 </label>
@@ -911,14 +981,14 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
                     setError('');
                   }}
                   placeholder="Ej. Rúbrica del Profesor o Carpeta Drive"
-                  className="w-full px-3 py-2 text-sm bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="resource-category-select"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Tipo
                 </label>
@@ -926,7 +996,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
                   id="resource-category-select"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                 >
                   <option value="Rúbrica PDF">Rúbrica PDF</option>
                   <option value="Carpeta Drive">Carpeta Drive</option>
@@ -940,7 +1010,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="resource-url-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Link (URL) *
                 </label>
@@ -954,21 +1024,21 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
                     setError('');
                   }}
                   placeholder="https://drive.google.com/..."
-                  className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                 />
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer"
                 >
                   Anclar Recurso
                 </button>
@@ -1061,31 +1131,31 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
           aria-modal="true"
           aria-labelledby="modal-anti-paseos-title"
           aria-describedby="modal-anti-paseos-desc"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-amber-500/50 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-amber-500/50 shadow-2xl"
           >
             <div
               className={`px-5 py-4 border-b flex items-center justify-between ${
                 isBlockedAlert
-                  ? 'bg-amber-950/40 border-amber-500/30'
-                  : 'border-slate-800'
+                  ? 'bg-amber-500/12 border-amber-500/30'
+                  : 'border-[var(--app-border)]'
               }`}
             >
               <div className="flex items-center gap-2">
                 {isBlockedAlert ? (
-                  <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
+                  <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 ) : (
-                  <Link2 className="w-4 h-4 text-sky-400 shrink-0" />
+                  <Link2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 )}
                 <h2
                   id="modal-anti-paseos-title"
-                  className="font-display text-base font-bold text-slate-100"
+                  className="font-display text-base font-bold text-[var(--app-text)]"
                 >
                   {isBlockedAlert
                     ? 'Falta el Enlace de Evidencia'
@@ -1098,7 +1168,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar alerta de evidencia"
-                className="text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1.5 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1112,7 +1182,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                 <div
                   id="modal-anti-paseos-desc"
                   data-testid="anti-paseos-alert-banner"
-                  className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 leading-relaxed"
+                  className="p-3.5 rounded-[var(--card-radius)] bg-amber-500/12 border border-amber-500/35 text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
                 >
                   {alertMessage ||
                     `Para marcar "${task.title}" como Terminado, pega primero el link de tu trabajo (Google Docs, Canva o Drive).`}
@@ -1120,12 +1190,12 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
               ) : (
                 <p
                   id="modal-anti-paseos-desc"
-                  className="text-xs text-slate-400 leading-relaxed"
+                  className="text-xs text-[var(--app-text-muted)] leading-relaxed"
                 >
                   Gestiona el enlace entregado por{' '}
-                  <strong className="text-slate-200">{task.assignee}</strong>{' '}
+                  <strong className="text-[var(--app-text)]">{task.assignee}</strong>{' '}
                   en{' '}
-                  <strong className="text-slate-200">
+                  <strong className="text-[var(--app-text)]">
                     &ldquo;{task.title}&rdquo;
                   </strong>
                   .
@@ -1135,7 +1205,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -1144,7 +1214,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="evidence-modal-url-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Enlace de Evidencia (Google Docs, Canva, Drive) *
                 </label>
@@ -1158,18 +1228,18 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     setError('');
                   }}
                   placeholder="https://docs.google.com/document/d/..."
-                  className="w-full px-3 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 font-mono"
+                  className="w-full px-3 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                 />
               </div>
 
               {/* Revisión exclusiva del Creador del Grupo (#3 y #7) */}
               {isCreator ? (
-                <div className="p-3.5 rounded-xl bg-[#0B0F17] border border-slate-800 space-y-2.5">
+                <div className="p-3.5 rounded-[var(--card-radius)] bg-[var(--app-canvas)] border border-[var(--app-border)] space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-200">
+                    <span className="text-xs font-medium text-[var(--app-text)]">
                       Revisión del creador
                     </span>
-                    <span className="text-[11px] text-sky-300/90">
+                    <span className="text-[11px] font-medium text-[var(--accent-text)]">
                       Permiso exclusivo
                     </span>
                   </div>
@@ -1177,10 +1247,10 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setReviewStatus('verificada')}
-                      className={`min-h-[40px] py-1.5 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      className={`min-h-[40px] py-1.5 px-2 rounded-[var(--card-radius)] text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                         reviewStatus === 'verificada'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-[#131C2E] text-slate-300 hover:text-white border border-slate-800'
+                          ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950'
+                          : 'bg-[var(--app-card)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
                       }`}
                     >
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -1189,10 +1259,10 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setReviewStatus('pendiente')}
-                      className={`min-h-[40px] py-1.5 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      className={`min-h-[40px] py-1.5 px-2 rounded-[var(--card-radius)] text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                         reviewStatus === 'pendiente'
-                          ? 'bg-sky-500 text-slate-950'
-                          : 'bg-[#131C2E] text-slate-300 hover:text-white border border-slate-800'
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                          : 'bg-[var(--app-card)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
                       }`}
                     >
                       <span>Por revisar</span>
@@ -1201,11 +1271,11 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                       type="button"
                       onClick={() => setReviewStatus('rechazada')}
                       data-testid="review-status-reject-btn"
-                      className={`min-h-[40px] py-1.5 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      className={`min-h-[40px] py-1.5 px-2 rounded-[var(--card-radius)] text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                         reviewStatus === 'rechazada' ||
                         reviewStatus === 'observada'
-                          ? 'bg-rose-500 text-white'
-                          : 'bg-[#131C2E] text-rose-300 hover:text-white border border-rose-500/30'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-[var(--app-card)] text-rose-700 dark:text-rose-300 hover:bg-rose-500/12 border border-rose-500/35'
                       }`}
                     >
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -1214,7 +1284,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                   </div>
 
                   {reviewStatus === 'rechazada' && (
-                    <p className="text-[11px] text-rose-300 leading-relaxed">
+                    <p className="text-[11px] text-rose-700 dark:text-rose-300 leading-relaxed">
                       El recuadro de esta tarea se marcará en rojo y parpadeará
                       hasta que el estudiante corrija su entrega.
                     </p>
@@ -1223,7 +1293,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                   <div>
                     <label
                       htmlFor="evidence-review-note-input"
-                      className="block text-[11px] text-slate-400 mb-1"
+                      className="block text-[11px] text-[var(--app-text-muted)] mb-1"
                     >
                       Motivo o comentario de revisión (máx. 120 caract.)
                     </label>
@@ -1234,21 +1304,21 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                       value={reviewNote}
                       onChange={(e) => setReviewNote(e.target.value)}
                       placeholder="Ej. Faltan las citas APA o dar acceso al enlace..."
-                      className="w-full px-2.5 py-2 text-xs bg-[#111827] border border-slate-800 rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                      className="w-full px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                     />
                   </div>
                 </div>
               ) : (
-                <div className="p-3 rounded-xl bg-[#0B0F17] border border-slate-800 space-y-1.5 text-xs">
-                  <span className="text-slate-400 block">
+                <div className="p-3 rounded-[var(--card-radius)] bg-[var(--app-canvas)] border border-[var(--app-border)] space-y-1.5 text-xs">
+                  <span className="text-[var(--app-text-muted)] block">
                     Estado de revisión del creador:{' '}
                     <strong
                       className={
                         taskIsRejected
-                          ? 'text-rose-300'
+                          ? 'text-rose-700 dark:text-rose-300'
                           : task.evidenceReviewStatus === 'verificada'
-                          ? 'text-emerald-300'
-                          : 'text-sky-300'
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-[var(--accent-text)]'
                       }
                     >
                       {taskIsRejected
@@ -1259,22 +1329,22 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     </strong>
                   </span>
                   {task.evidenceReviewNote && (
-                    <p className="text-[11px] text-slate-300 italic">
+                    <p className="text-[11px] text-[var(--app-text-secondary)] italic">
                       “{task.evidenceReviewNote}”
                     </p>
                   )}
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[var(--app-text-muted)]">
                     Si cambias el enlace, el creador podrá revisarlo de nuevo y
                     mover la tarea a Terminado.
                   </p>
                 </div>
               )}
 
-              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -1284,7 +1354,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleSubmit(e, true)}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white dark:text-emerald-950 bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-[var(--card-radius)] transition-colors cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Guardar y Terminar</span>
@@ -1292,7 +1362,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                   )}
                 <button
                   type="submit"
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer"
                 >
                   {isBlockedAlert && isCreator ? (
                     <>
@@ -1393,7 +1463,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-edit-task-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1401,14 +1471,14 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
             data-testid="edit-task-modal"
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Pencil className="w-4 h-4 text-sky-400 shrink-0" />
+                <Pencil className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-edit-task-title"
-                  className="font-display text-base font-bold text-slate-100 truncate"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
                 >
                   Corregir Tarea Enviada
                 </h2>
@@ -1417,7 +1487,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de corrección"
-                className="text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1.5 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1425,8 +1495,8 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
               {isTaskRejected(task) && (
-                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 leading-relaxed">
-                  <strong className="block text-rose-100">
+                <div className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
+                  <strong className="block text-rose-800 dark:text-rose-100">
                     Esta entrega fue rechazada por el creador
                   </strong>
                   <span>
@@ -1439,7 +1509,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -1448,7 +1518,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="edit-task-title-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Título de la tarea *
                 </label>
@@ -1461,7 +1531,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                     setTitle(e.target.value);
                     setError('');
                   }}
-                  className="w-full px-3 py-2.5 text-sm bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-2.5 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
@@ -1469,7 +1539,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="edit-task-assignee-select"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--app-text-secondary)]"
                   >
                     Responsable
                   </label>
@@ -1478,7 +1548,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                       id="edit-task-assignee-select"
                       value={assignee}
                       onChange={(e) => setAssignee(e.target.value)}
-                      className="w-full px-2.5 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="w-full px-2.5 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                     >
                       {group.members.map((m) => (
                         <option key={m} value={m}>
@@ -1487,7 +1557,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                       ))}
                     </select>
                   ) : (
-                    <div className="px-2.5 py-2.5 text-xs bg-[#0B0F17]/70 border border-slate-800 rounded-lg text-slate-300 truncate">
+                    <div className="px-2.5 py-2.5 text-xs bg-[var(--app-canvas)] border border-[var(--app-border)] rounded-[var(--card-radius)] text-[var(--app-text-secondary)] truncate">
                       {task.assignee}
                     </div>
                   )}
@@ -1496,7 +1566,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="edit-task-date-input"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--app-text-secondary)]"
                   >
                     Fecha de entrega
                   </label>
@@ -1505,14 +1575,14 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                     type="date"
                     value={dueDate}
                     onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full px-2.5 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500 font-mono"
+                    className="w-full px-2.5 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor="edit-task-priority-select"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--app-text-secondary)]"
                   >
                     Prioridad
                   </label>
@@ -1520,7 +1590,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                     id="edit-task-priority-select"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value as Priority)}
-                    className="w-full px-2.5 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500"
+                    className="w-full px-2.5 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                   >
                     <option value="Alta">Alta</option>
                     <option value="Media">Media</option>
@@ -1532,7 +1602,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="edit-task-evidence-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Enlace de evidencia corregido
                 </label>
@@ -1546,22 +1616,22 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                     setError('');
                   }}
                   placeholder="https://docs.google.com/..."
-                  className="w-full px-3 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 font-mono"
+                  className="w-full px-3 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                 />
               </div>
 
-              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   data-testid="save-edit-task-btn"
-                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer"
                 >
                   Guardar Corrección
                 </button>
@@ -1571,15 +1641,15 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
             {/* Historial privado de cambios (#4) */}
             <div
               data-testid="private-edit-history-panel"
-              className="px-5 pb-5 pt-4 border-t border-slate-800/90 bg-[#0D1320]/70 space-y-3"
+              className="px-5 pb-5 pt-4 border-t border-[var(--app-border)] bg-[var(--app-canvas)] space-y-3"
             >
               <div className="flex items-start gap-2">
-                <Lock className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+                <Lock className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-200">
+                  <h3 className="text-xs font-semibold text-[var(--app-text)]">
                     Historial privado de modificaciones ({visibleHistory.length})
                   </h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-[var(--app-text-muted)]">
                     Visible únicamente para quien realizó el cambio y el creador
                     del grupo. Los demás integrantes no pueden verlo.
                   </p>
@@ -1587,7 +1657,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               </div>
 
               {visibleHistory.length === 0 ? (
-                <p className="text-[11px] text-slate-500 pl-5">
+                <p className="text-[11px] text-[var(--app-text-muted)] pl-5">
                   Aún no hay modificaciones registradas aquí. Cada corrección
                   guardará la fecha y hora exacta.
                 </p>
@@ -1596,26 +1666,29 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                   {visibleHistory.map((rec) => (
                     <div
                       key={rec.id}
-                      className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800 space-y-1.5"
+                      className="p-2.5 rounded-[var(--card-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] space-y-1.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                        <span className="font-semibold text-slate-200">
+                        <span className="font-semibold text-[var(--app-text)]">
                           {rec.editorName}
                         </span>
-                        <span className="font-mono tabular-nums text-sky-300">
+                        <span className="font-mono tabular-nums text-[var(--accent-text)]">
                           {formatExactTimeWithSeconds(rec.editedAt)}
                         </span>
                       </div>
-                      <ul className="space-y-1 text-[11px] text-slate-400">
+                      <ul className="space-y-1 text-[11px] text-[var(--app-text-muted)]">
                         {rec.changes.map((c, idx) => (
                           <li key={idx} className="leading-snug break-all">
-                            <span className="text-slate-300 font-medium">
+                            <span className="text-[var(--app-text-secondary)] font-medium">
                               {c.field}:
                             </span>{' '}
-                            <span className="line-through text-slate-500">
+                            <span className="line-through text-[var(--app-text-muted)]">
                               {c.from}
                             </span>{' '}
-                            → <span className="text-emerald-300">{c.to}</span>
+                            →{' '}
+                            <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                              {c.to}
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -1680,7 +1753,7 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-coordinator-note-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1688,14 +1761,14 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
             data-testid="coordinator-note-modal"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <MessageSquarePlus className="w-4 h-4 text-sky-400 shrink-0" />
+                <MessageSquarePlus className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-coordinator-note-title"
-                  className="font-display text-base font-bold text-slate-100 truncate"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
                 >
                   Nota para {task.assignee}
                 </h2>
@@ -1704,16 +1777,16 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de nota del creador"
-                className="text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1.5 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Deja una indicación directa en{' '}
-                <strong className="text-slate-200">
+                <strong className="text-[var(--app-text)]">
                   &ldquo;{task.title}&rdquo;
                 </strong>
                 . Solo el creador del grupo puede escribir o editar esta nota.
@@ -1722,7 +1795,7 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -1732,11 +1805,11 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
                 <div className="flex items-center justify-between text-xs">
                   <label
                     htmlFor="coordinator-note-textarea"
-                    className="font-medium text-slate-300"
+                    className="font-medium text-[var(--app-text-secondary)]"
                   >
                     Nota de orientación
                   </label>
-                  <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--app-text-muted)]">
                     {note.length}/{PROJECT_LIMITS.COORDINATOR_NOTE_MAX}
                   </span>
                 </div>
@@ -1750,11 +1823,11 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
                     setError('');
                   }}
                   placeholder="Ej. Recuerda incluir las conclusiones en la última diapositiva antes del viernes..."
-                  className="w-full px-3 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 resize-none leading-relaxed"
+                  className="w-full px-3 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)] resize-none leading-relaxed"
                 />
               </div>
 
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800">
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)]">
                 {task.coordinatorNote ? (
                   <button
                     type="button"
@@ -1762,7 +1835,7 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
                       const res = onSaveNote(task.id, '');
                       if (!res.error) onClose();
                     }}
-                    className="min-h-[40px] px-2.5 py-2 text-xs text-rose-300 hover:text-rose-200 cursor-pointer"
+                    className="min-h-[40px] px-2.5 py-2 text-xs text-rose-700 dark:text-rose-300 hover:underline cursor-pointer"
                   >
                     Quitar nota
                   </button>
@@ -1773,14 +1846,14 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                    className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     data-testid="save-coordinator-note-btn"
-                    className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer"
+                    className="min-h-[40px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer"
                   >
                     Guardar Nota
                   </button>
@@ -1858,7 +1931,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-teacher-grade-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1866,14 +1939,14 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
             data-testid="teacher-grade-modal"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Award className="w-4 h-4 text-emerald-400 shrink-0" />
+                <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <h2
                   id="modal-teacher-grade-title"
-                  className="font-display text-base font-bold text-slate-100 truncate"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
                 >
                   Calificación del Profesor
                 </h2>
@@ -1882,17 +1955,17 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar modal de calificación"
-                className="text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1.5 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Registra la nota que dejó el profesor a{' '}
-                <strong className="text-slate-200">{task.assignee}</strong> por{' '}
-                <strong className="text-slate-200">
+                <strong className="text-[var(--app-text)]">{task.assignee}</strong> por{' '}
+                <strong className="text-[var(--app-text)]">
                   &ldquo;{task.title}&rdquo;
                 </strong>
                 .
@@ -1901,7 +1974,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -1910,7 +1983,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
               <div className="space-y-2">
                 <label
                   htmlFor="teacher-grade-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Nota (escala 0 a 20) *
                 </label>
@@ -1926,7 +1999,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
                       setRatingInput(e.target.value);
                       setError('');
                     }}
-                    className="w-24 px-3 py-2.5 text-sm font-mono tabular-nums bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-sky-500"
+                    className="w-24 px-3 py-2.5 text-sm font-mono tabular-nums bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[20, 19, 18, 17, 15].map((preset) => (
@@ -1934,10 +2007,10 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
                         key={preset}
                         type="button"
                         onClick={() => setRatingInput(String(preset))}
-                        className={`min-h-[38px] px-2.5 py-1.5 rounded-lg font-mono text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                        className={`min-h-[38px] px-2.5 py-1.5 rounded-[var(--card-radius)] font-mono text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
                           Number(ratingInput) === preset
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'bg-[#0B0F17] border border-slate-800 text-slate-300 hover:border-slate-600'
+                            ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950'
+                            : 'bg-[var(--app-card)] border border-[var(--app-border)] text-[var(--app-text-secondary)] hover:border-[var(--app-border-strong)]'
                         }`}
                       >
                         {preset}
@@ -1950,7 +2023,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="teacher-comment-input"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Comentario del profesor (opcional)
                 </label>
@@ -1961,22 +2034,22 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder="Ej. Excelente sustentación y entrega antes de la fecha límite."
-                  className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)] resize-none"
                 />
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   data-testid="save-teacher-grade-btn"
-                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-[var(--card-radius)] transition-colors cursor-pointer"
                 >
                   Guardar Calificación
                 </button>
@@ -2020,7 +2093,7 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
           aria-modal="true"
           aria-labelledby="modal-dissolve-group-title"
           aria-describedby="modal-dissolve-group-desc"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2028,14 +2101,14 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
             data-testid="dissolve-group-modal"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-rose-500/50 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-rose-500/50 shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-rose-500/25 bg-rose-950/30 flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-rose-500/25 bg-rose-500/12 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
                 <h2
                   id="modal-dissolve-group-title"
-                  className="font-display text-base font-bold text-white truncate"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
                 >
                   ¿Disolver este grupo?
                 </h2>
@@ -2045,7 +2118,7 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
                 disabled={isDeleting}
                 onClick={onClose}
                 aria-label="Cerrar confirmación de disolver grupo"
-                className="text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer disabled:opacity-50"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1.5 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2054,21 +2127,21 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
             <div className="p-5 space-y-4">
               <p
                 id="modal-dissolve-group-desc"
-                className="text-xs text-slate-300 leading-relaxed"
+                className="text-xs text-[var(--app-text-secondary)] leading-relaxed"
               >
                 ¿Estás seguro de que deseas disolver el grupo{' '}
-                <strong className="text-white">&ldquo;{groupName}&rdquo;</strong>?
+                <strong className="text-[var(--app-text)]">&ldquo;{groupName}&rdquo;</strong>?
                 Se eliminarán permanentemente todas sus tareas, enlaces de evidencia,
                 calificaciones, historial y el código de invitación para todos los
                 integrantes. Esta acción no se puede deshacer.
               </p>
 
-              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 <button
                   type="button"
                   disabled={isDeleting}
                   onClick={onClose}
-                  className="min-h-[44px] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
@@ -2077,7 +2150,7 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
                   disabled={isDeleting}
                   data-testid="confirm-dissolve-group-btn"
                   onClick={onConfirmDissolve}
-                  className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-[var(--card-radius)] transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>{isDeleting ? 'Disolviendo...' : 'Sí, disolver grupo'}</span>
@@ -2169,7 +2242,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-profile-setup-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2177,14 +2250,14 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.18 }}
             data-testid="profile-setup-modal"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-slate-700/80 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <GraduationCap className="w-4 h-4 text-sky-400 shrink-0" />
+                <GraduationCap className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-profile-setup-title"
-                  className="font-display text-base font-bold text-slate-100 truncate"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
                 >
                   {isRequired ? 'Completa tu perfil escolar' : 'Editar perfil'}
                 </h2>
@@ -2194,7 +2267,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                   type="button"
                   onClick={onClose}
                   aria-label="Cerrar edición de perfil"
-                  className="text-slate-400 hover:text-slate-200 p-1.5 cursor-pointer"
+                  className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1.5 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2202,14 +2275,14 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Elige cómo te verán tus compañeros en el tablero y selecciona tu grado y sección.
               </p>
 
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
                 >
                   {error}
                 </div>
@@ -2218,12 +2291,12 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="profile-display-name"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
                 >
                   Nombre y Apellido *
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <User className="w-4 h-4 text-[var(--app-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="profile-display-name"
                     type="text"
@@ -2234,23 +2307,23 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                       setError('');
                     }}
                     placeholder="Ej. Sofía Mendoza"
-                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#0B0F17] border border-slate-800 space-y-3">
+              <div className="p-3.5 rounded-[var(--card-radius)] bg-[var(--app-canvas)] border border-[var(--app-border)] space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-300">
+                  <span className="text-xs font-medium text-[var(--app-text-secondary)]">
                     Grado y Sección
                   </span>
-                  <span className="font-mono text-[11px] font-semibold text-sky-300">
+                  <span className="font-mono text-[11px] font-semibold text-[var(--accent-text)]">
                     {previewGrade}
                   </span>
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="block text-[11px] text-slate-400">
+                  <span className="block text-[11px] text-[var(--app-text-muted)]">
                     Grado (1° a 5°)
                   </span>
                   <div className="grid grid-cols-5 gap-1.5">
@@ -2259,10 +2332,10 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                         key={g}
                         type="button"
                         onClick={() => setGradeLevel(g)}
-                        className={`min-h-[40px] rounded-lg font-mono text-xs font-semibold transition-all cursor-pointer ${
+                        className={`min-h-[40px] rounded-[var(--card-radius)] font-mono text-xs font-semibold transition-all cursor-pointer ${
                           gradeLevel === g
-                            ? 'bg-sky-400 text-slate-950'
-                            : 'bg-[#131C2E] text-slate-300 hover:text-white border border-slate-800'
+                            ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                            : 'bg-[var(--app-card)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
                         }`}
                       >
                         {g}°
@@ -2272,7 +2345,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="block text-[11px] text-slate-400">
+                  <span className="block text-[11px] text-[var(--app-text-muted)]">
                     Sección (A a C)
                   </span>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -2281,10 +2354,10 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                         key={sec}
                         type="button"
                         onClick={() => setSectionLetter(sec)}
-                        className={`min-h-[40px] rounded-lg font-mono text-xs font-semibold transition-all cursor-pointer ${
+                        className={`min-h-[40px] rounded-[var(--card-radius)] font-mono text-xs font-semibold transition-all cursor-pointer ${
                           sectionLetter === sec
-                            ? 'bg-sky-400 text-slate-950'
-                            : 'bg-[#131C2E] text-slate-300 hover:text-white border border-slate-800'
+                            ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                            : 'bg-[var(--app-card)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
                         }`}
                       >
                         {sec}
@@ -2294,12 +2367,12 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
                 {!isRequired && (
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[42px] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -2308,12 +2381,457 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                   type="submit"
                   disabled={isSaving}
                   data-testid="save-profile-setup-btn"
-                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {isSaving ? 'Guardando...' : 'Guardar Perfil'}
                 </button>
               </div>
             </form>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ============================================================================
+   10. MODAL: EDITAR DATOS DEL GRUPO (SOLO CREADOR)
+   ============================================================================ */
+interface EditGroupModalProps {
+  isOpen: boolean;
+  group: Group | null;
+  onClose: () => void;
+  onSaveGroupDetails: (payload: {
+    name: string;
+    course: string;
+    coverUrl: string;
+  }) => Promise<{ error?: string }>;
+}
+
+export const EditGroupModal: React.FC<EditGroupModalProps> = ({
+  isOpen,
+  group,
+  onClose,
+  onSaveGroupDetails,
+}) => {
+  const [name, setName] = useState('');
+  const [course, setCourse] = useState('');
+  const [coverUrl, setCoverUrl] = useState<string>(COVER_PRESETS[0].url);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEscapeToClose(isOpen, onClose);
+
+  useEffect(() => {
+    if (isOpen && group) {
+      setName(group.name || '');
+      setCourse(group.course || '');
+      setCoverUrl(group.coverUrl || COVER_PRESETS[2].url);
+      setIsSaving(false);
+      setError('');
+    }
+  }, [isOpen, group]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError('Escribe el nombre del grupo.');
+      return;
+    }
+    setIsSaving(true);
+    setError('');
+    try {
+      const res = await onSaveGroupDetails({
+        name: name.trim(),
+        course: course.trim() || 'Curso Escolar',
+        coverUrl,
+      });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && group && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-edit-group-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.18 }}
+            data-testid="edit-group-modal"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Pencil className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                <h2
+                  id="modal-edit-group-title"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                >
+                  Editar datos del grupo
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar edición del grupo"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200"
+                >
+                  {error}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="edit-group-name-input"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
+                >
+                  Nombre del Grupo *
+                </label>
+                <input
+                  id="edit-group-name-input"
+                  type="text"
+                  maxLength={PROJECT_LIMITS.GROUP_NAME_MAX}
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setError('');
+                  }}
+                  className="w-full px-3 py-2 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="edit-group-course-input"
+                  className="block text-xs font-medium text-[var(--app-text-secondary)]"
+                >
+                  Curso / Asignatura
+                </label>
+                <input
+                  id="edit-group-course-input"
+                  type="text"
+                  maxLength={PROJECT_LIMITS.GROUP_COURSE_MAX}
+                  value={course}
+                  onChange={(e) => setCourse(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--app-text-secondary)]">
+                  <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                  <span>Imagen de portada</span>
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {COVER_PRESETS.map((preset) => {
+                    const isPicked = coverUrl === preset.url;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        title={preset.label}
+                        aria-label={`Portada ${preset.label}`}
+                        onClick={() => setCoverUrl(preset.url)}
+                        className={`relative h-14 rounded-[var(--card-radius)] overflow-hidden border-2 transition-all cursor-pointer ${
+                          isPicked
+                            ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-border)]'
+                            : 'border-[var(--app-border)] opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        <GroupCoverBanner
+                          src={preset.url}
+                          alt={preset.label}
+                          className="w-full h-full"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  data-testid="save-edit-group-btn"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {isSaving ? 'Guardando...' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ============================================================================
+   11. MODAL: SALIR DEL GRUPO (PARA INTEGRANTES NO CREADORES — 1 CONFIRMACIÓN)
+   ============================================================================ */
+interface LeaveGroupModalProps {
+  isOpen: boolean;
+  groupName: string;
+  isLeaving: boolean;
+  onClose: () => void;
+  onConfirmLeave: () => void;
+}
+
+export const LeaveGroupModal: React.FC<LeaveGroupModalProps> = ({
+  isOpen,
+  groupName,
+  isLeaving,
+  onClose,
+  onConfirmLeave,
+}) => {
+  useEscapeToClose(isOpen && !isLeaving, onClose);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="modal-leave-group-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.18 }}
+            data-testid="leave-group-modal"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-amber-500/45 shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-amber-500/25 bg-amber-500/12 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <LogOut className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <h2
+                  id="modal-leave-group-title"
+                  className="font-display text-base font-bold text-[var(--app-text)]"
+                >
+                  ¿Salir de este grupo?
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={isLeaving}
+                onClick={onClose}
+                aria-label="Cerrar confirmación de salida"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-[var(--app-text-secondary)] leading-relaxed">
+                Dejarás de tener acceso al tablero y las tareas de{' '}
+                <strong className="text-[var(--app-text)]">&ldquo;{groupName}&rdquo;</strong>.
+                Si necesitas volver más adelante, podrás ingresar de nuevo con el código de invitación del grupo.
+              </p>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={onClose}
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={onConfirmLeave}
+                  data-testid="confirm-leave-group-btn"
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {isLeaving ? 'Saliendo...' : 'Sí, salir del grupo'}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ============================================================================
+   12. MODAL: TRANSFERIR ROL DE CREADOR (SOLO CREADOR ACTUAL — 1 CONFIRMACIÓN)
+   ============================================================================ */
+interface TransferCreatorModalProps {
+  isOpen: boolean;
+  groupName: string;
+  eligibleMembers: Array<{ uid: string; displayName: string }>;
+  preselectedUid?: string;
+  isTransferring: boolean;
+  onClose: () => void;
+  onConfirmTransfer: (target: { uid: string; displayName: string }) => void;
+}
+
+export const TransferCreatorModal: React.FC<TransferCreatorModalProps> = ({
+  isOpen,
+  groupName,
+  eligibleMembers,
+  preselectedUid,
+  isTransferring,
+  onClose,
+  onConfirmTransfer,
+}) => {
+  const [selectedUid, setSelectedUid] = useState('');
+
+  useEscapeToClose(isOpen && !isTransferring, onClose);
+
+  useEffect(() => {
+    if (isOpen) {
+      const validPre = eligibleMembers.find((m) => m.uid === preselectedUid);
+      setSelectedUid(validPre?.uid || eligibleMembers[0]?.uid || '');
+    }
+  }, [isOpen, preselectedUid, eligibleMembers]);
+
+  const selectedMember = eligibleMembers.find((m) => m.uid === selectedUid);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="modal-transfer-creator-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.18 }}
+            data-testid="transfer-creator-modal"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--accent-border)] shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <h2
+                  id="modal-transfer-creator-title"
+                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                >
+                  Transferir rol de creador
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={isTransferring}
+                onClick={onClose}
+                aria-label="Cerrar transferencia de creador"
+                className="text-[var(--app-text-muted)] hover:text-[var(--app-text)] p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {eligibleMembers.length === 0 ? (
+                <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                  Todavía no hay otro compañero con cuenta verificada dentro de{' '}
+                  <strong className="text-[var(--app-text)]">{groupName}</strong>. Invita a un integrante por correo o enlace primero para poder transferirle el rango de creador.
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs text-[var(--app-text-secondary)] leading-relaxed">
+                    Elige qué integrante pasará a ser el nuevo{' '}
+                    <strong className="text-amber-700 dark:text-amber-300">creador del grupo</strong>{' '}
+                    en <strong className="text-[var(--app-text)]">{groupName}</strong>. Tú pasarás a ser un integrante normal y el nuevo creador tendrá control total de estados, revisiones y miembros.
+                  </p>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="transfer-creator-select"
+                      className="block text-xs font-medium text-[var(--app-text-secondary)]"
+                    >
+                      Nuevo creador del grupo *
+                    </label>
+                    <select
+                      id="transfer-creator-select"
+                      value={selectedUid}
+                      onChange={(e) => setSelectedUid(e.target.value)}
+                      className="w-full px-3 py-2.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    >
+                      {eligibleMembers.map((m) => (
+                        <option key={m.uid} value={m.uid}>
+                          {m.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--app-border)]">
+                <button
+                  type="button"
+                  disabled={isTransferring}
+                  onClick={onClose}
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-[var(--app-text-secondary)] hover:text-[var(--app-text)] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                {selectedMember && (
+                  <button
+                    type="button"
+                    disabled={isTransferring}
+                    onClick={() => onConfirmTransfer(selectedMember)}
+                    data-testid="confirm-transfer-creator-btn"
+                    className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-[var(--card-radius)] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {isTransferring
+                      ? 'Transfiriendo...'
+                      : `Hacer creador a ${selectedMember.displayName}`}
+                  </button>
+                )}
+              </div>
+            </div>
           </motion.div>
         </motion.div>
       )}

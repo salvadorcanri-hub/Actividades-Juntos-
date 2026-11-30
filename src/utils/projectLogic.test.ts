@@ -33,6 +33,14 @@ import {
   buildGoogleCalendarUrl,
   buildTaskIcsContent,
   buildGroupIcsContent,
+  buildGroupInviteLink,
+  extractInviteCodeFromSearch,
+  updateGroupDetails,
+  leaveGroup,
+  getTransferableMembers,
+  transferGroupCreator,
+  filterTasksForBoard,
+  buildUserNotifications,
 } from './projectLogic';
 import {
   DEFAULT_STUDENT_ACCOUNTS,
@@ -737,5 +745,137 @@ test('Disolver grupo: exclusivo del creador, cambia activeGroupId al siguiente g
   assert.equal(afterLast.error, undefined);
   assert.equal(afterLast.state.groups.length, 0);
   assert.equal(afterLast.state.activeGroupId, '');
+});
+
+test('Enlace directo de invitación (?unirse=CODE): genera y extrae códigos sanitizados', () => {
+  const link = buildGroupInviteLink('ept-104', 'https://actividades.netlify.app/');
+  assert.equal(link, 'https://actividades.netlify.app/?unirse=EPT-104');
+
+  assert.equal(extractInviteCodeFromSearch('?unirse=ept-104'), 'EPT-104');
+  assert.equal(extractInviteCodeFromSearch('?code=CYT-305&utm=wa'), 'CYT-305');
+  assert.equal(extractInviteCodeFromSearch('?unirse=ab'), null);
+  assert.equal(extractInviteCodeFromSearch(''), null);
+});
+
+test('Editar grupo, salir del grupo y transferir rol de creador respetan permisos', () => {
+  const creator = { id: 'uid-valeria', displayName: 'Valeria Rojas' };
+  const teammate = { id: 'uid-mateo', displayName: 'Mateo Quispe' };
+  const baseState = {
+    activeGroupId: 'grp-1',
+    groups: [
+      {
+        ...INITIAL_SEED_DATA.groups[0],
+        id: 'grp-1',
+        creatorId: 'uid-valeria',
+        creatorName: 'Valeria Rojas',
+        memberIds: ['uid-valeria', 'uid-mateo'],
+        members: ['Valeria Rojas', 'Mateo Quispe'],
+      },
+    ],
+  };
+
+  // Only creator can edit group details
+  const blockedEdit = updateGroupDetails(
+    baseState,
+    'grp-1',
+    { name: 'Hack', course: 'X' },
+    teammate
+  );
+  assert.ok(blockedEdit.error);
+
+  const edited = updateGroupDetails(
+    baseState,
+    'grp-1',
+    { name: 'Proyecto EPT Final', course: 'EPT · 5to A', coverUrl: '/images/cover-science.jpg' },
+    creator,
+    '2026-11-20T12:00:00Z'
+  );
+  assert.equal(edited.error, undefined);
+  assert.equal(edited.state.groups[0].name, 'Proyecto EPT Final');
+  assert.equal(edited.state.groups[0].course, 'EPT · 5to A');
+
+  // Creator cannot directly leave without transferring or dissolving
+  const creatorLeave = leaveGroup(edited.state, 'grp-1', creator);
+  assert.ok(creatorLeave.error);
+
+  // Non-creator can leave cleanly
+  const memberLeave = leaveGroup(edited.state, 'grp-1', teammate, '2026-11-20T13:00:00Z');
+  assert.equal(memberLeave.error, undefined);
+  assert.equal(memberLeave.state.groups.length, 0);
+  assert.deepEqual(memberLeave.nextMemberIds, ['uid-valeria']);
+  assert.deepEqual(memberLeave.nextMembers, ['Valeria Rojas']);
+
+  // Transferable members list excludes creator
+  const eligible = getTransferableMembers(edited.state.groups[0]);
+  assert.equal(eligible.length, 1);
+  assert.equal(eligible[0].uid, 'uid-mateo');
+  assert.equal(eligible[0].displayName, 'Mateo Quispe');
+
+  // Non-creator cannot transfer ownership
+  const blockedTransfer = transferGroupCreator(
+    edited.state,
+    'grp-1',
+    { uid: 'uid-mateo', displayName: 'Mateo Quispe' },
+    teammate
+  );
+  assert.ok(blockedTransfer.error);
+
+  // Transfer to outsider UID blocked
+  const outsiderTransfer = transferGroupCreator(
+    edited.state,
+    'grp-1',
+    { uid: 'uid-outsider', displayName: 'Externo' },
+    creator
+  );
+  assert.ok(outsiderTransfer.error);
+
+  // Valid creator transfer to existing member
+  const transferred = transferGroupCreator(
+    edited.state,
+    'grp-1',
+    { uid: 'uid-mateo', displayName: 'Mateo Quispe' },
+    creator,
+    '2026-11-20T14:00:00Z'
+  );
+  assert.equal(transferred.error, undefined);
+  assert.equal(transferred.state.groups[0].creatorId, 'uid-mateo');
+  assert.equal(transferred.state.groups[0].creatorName, 'Mateo Quispe');
+});
+
+test('Filtros rápidos de tareas y campanita de avisos priorizan rechazadas, notas y calificaciones', () => {
+  const tasks = INITIAL_SEED_DATA.groups[0].tasks;
+
+  const onlyMine = filterTasksForBoard(tasks, {
+    quickFilter: 'mine',
+    currentUserName: 'Valeria Rojas',
+  });
+  assert.equal(onlyMine.length, 2);
+
+  const searchResult = filterTasksForBoard(tasks, {
+    searchQuery: 'canva',
+  });
+  assert.equal(searchResult.length, 1);
+  assert.equal(searchResult[0].id, 'tsk-ept-1');
+
+  const urgent = filterTasksForBoard(tasks, {
+    quickFilter: 'urgent',
+    referenceDate: '2026-11-16',
+  });
+  assert.ok(urgent.every((t) => t.status !== 'Terminado'));
+  assert.ok(urgent.some((t) => t.id === 'tsk-ept-3'));
+
+  // Notifications for Lucía include coordinator note & assigned tasks; for Sebastian include rejected task
+  const notifsLucia = buildUserNotifications(INITIAL_SEED_DATA.groups, {
+    id: 'stu-lucia',
+    displayName: 'Lucía Fernández',
+  });
+  assert.ok(notifsLucia.some((n) => n.type === 'coordinator_note'));
+  assert.ok(notifsLucia.some((n) => n.type === 'assigned'));
+
+  const notifsValeria = buildUserNotifications(INITIAL_SEED_DATA.groups, {
+    id: 'stu-valeria',
+    displayName: 'Valeria Rojas',
+  });
+  assert.ok(notifsValeria.some((n) => n.type === 'teacher_grade'));
 });
 
