@@ -1481,7 +1481,7 @@ export default function App() {
       <header
         aria-label="Barra superior móvil"
         data-testid="mobile-top-bar"
-        className="lg:hidden sticky top-0 z-30 h-14 px-3 bg-[var(--app-sidebar)]/95 backdrop-blur-xl border-b border-[var(--app-border)] flex items-center justify-between gap-2 shrink-0"
+        className="lg:hidden sticky top-0 z-30 h-14 px-2.5 sm:px-3 bg-[var(--app-sidebar)]/95 backdrop-blur-xl border-b border-[var(--app-border)] flex items-center justify-between gap-2 shrink-0"
       >
         <button
           type="button"
@@ -1489,12 +1489,12 @@ export default function App() {
           aria-label="Abrir menú de navegación"
           aria-expanded={isMobileMenuOpen}
           data-testid="mobile-menu-trigger"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[var(--card-radius)] bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] text-[var(--app-text)] border border-[var(--app-border-strong)] transition-colors cursor-pointer shrink-0 active:scale-95"
+          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-[var(--card-radius)] bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] text-[var(--app-text)] border border-[var(--app-border-strong)] transition-colors cursor-pointer shrink-0 active:scale-95"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="min-w-0 flex-1 text-left px-1">
+        <div className="min-w-0 flex-1 text-left px-0.5">
           <span
             data-testid="mobile-header-group-name"
             className="font-display text-sm font-bold text-[var(--app-text)] block truncate leading-tight"
@@ -1514,19 +1514,19 @@ export default function App() {
               type="button"
               onClick={() => setIsNewGroupOpen(true)}
               data-testid="mobile-quick-action-btn"
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
+              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 sm:px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Nuevo Grupo</span>
+              <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
+              <span>Grupo</span>
             </button>
           ) : activeTab === 'recursos' ? (
             <button
               type="button"
               onClick={() => setIsAddResourceOpen(true)}
               data-testid="mobile-quick-action-btn"
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
+              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 sm:px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
               <span>Enlace</span>
             </button>
           ) : (
@@ -1534,9 +1534,9 @@ export default function App() {
               type="button"
               onClick={() => handleOpenNewTaskModal('Por Hacer')}
               data-testid="mobile-quick-action-btn"
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
+              className="inline-flex items-center gap-1 min-h-[40px] px-2.5 sm:px-3 text-xs font-semibold text-[var(--accent-on-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] rounded-[var(--card-radius)] transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 shadow-xs"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
               <span>Tarea</span>
             </button>
           )}
@@ -1566,31 +1566,31 @@ export default function App() {
       />
 
       {/* Columna Principal: Banner opcional de verificación + Tablero o Estado Vacío */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative z-10">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:overflow-hidden relative z-10">
         {showEmailVerificationBanner && (
           <div
             data-testid="email-verification-banner"
-            className="px-4 py-2.5 bg-amber-500/12 border-b border-amber-500/35 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+            className="px-3.5 sm:px-4 py-2.5 bg-amber-500/12 border-b border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs shrink-0"
           >
-            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200 min-w-0">
+            <div className="flex items-start sm:items-center gap-2 text-amber-800 dark:text-amber-200 min-w-0">
               {verificationSent ? (
-                <MailCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <MailCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
               ) : (
-                <MailWarning className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <MailWarning className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
               )}
-              <span className="leading-snug">
+              <span className="leading-snug break-words min-w-0">
                 {verificationSent
                   ? 'Te enviamos un enlace de verificación. Ábrelo desde tu correo y luego pulsa "Ya verifiqué".'
                   : 'Verifica tu correo electrónico para proteger tu cuenta y facilitar la recuperación de contraseña.'}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={isSendingVerification}
                 onClick={handleSendVerificationEmail}
                 data-testid="send-email-verification-btn"
-                className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 {isSendingVerification
                   ? 'Enviando...'
@@ -1602,7 +1602,7 @@ export default function App() {
                 type="button"
                 onClick={handleRefreshEmailVerification}
                 data-testid="check-email-verification-btn"
-                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] text-[var(--app-text)] border border-[var(--app-border-strong)] font-medium text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] text-[var(--app-text)] border border-[var(--app-border-strong)] font-medium text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>Ya verifiqué</span>
@@ -1623,20 +1623,20 @@ export default function App() {
         ) : !activeGroup ? (
           <main
             data-testid="empty-workspace-state"
-            className="flex-1 flex items-center justify-center p-6 sm:p-10 overflow-y-auto"
+            className="flex-1 flex items-center justify-center p-4 sm:p-10 overflow-y-auto"
           >
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25 }}
-              className="w-full max-w-lg rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)]/95 backdrop-blur-md border border-[var(--app-border)] p-6 sm:p-8 text-center space-y-6 shadow-2xl"
+              className="w-full max-w-lg rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)]/95 backdrop-blur-md border border-[var(--app-border)] p-5 sm:p-8 text-center space-y-5 sm:space-y-6 shadow-2xl"
             >
               <div className="mx-auto w-14 h-14 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center">
                 <Sparkles className="w-7 h-7 text-[var(--accent-text)]" />
               </div>
 
               <div className="space-y-2">
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--app-text)] tracking-tight">
+                <h1 className="font-display text-xl sm:text-3xl font-bold text-[var(--app-text)] tracking-tight break-words">
                   ¡Hola, {currentStudent.displayName}!
                 </h1>
                 <p className="text-sm text-[var(--app-text-muted)] leading-relaxed max-w-md mx-auto">
@@ -1717,10 +1717,10 @@ export default function App() {
             exit={{ opacity: 0, y: 12, scale: 0.95 }}
             transition={{ duration: 0.2 }}
             role="status"
-            className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-5 sm:right-5 z-40 flex items-center gap-2.5 px-4 py-2.5 rounded-[var(--card-radius)] bg-[var(--app-surface-elevated)] border border-[var(--accent-border)] text-xs font-medium text-[var(--app-text)] shadow-xl"
+            className="fixed bottom-4 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 sm:max-w-md z-40 flex items-center gap-2.5 px-3.5 sm:px-4 py-2.5 rounded-[var(--card-radius)] bg-[var(--app-surface-elevated)] border border-[var(--accent-border)] text-xs font-medium text-[var(--app-text)] shadow-xl"
           >
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>{toastMessage}</span>
+            <span className="min-w-0 leading-snug break-words">{toastMessage}</span>
           </motion.div>
         )}
       </AnimatePresence>

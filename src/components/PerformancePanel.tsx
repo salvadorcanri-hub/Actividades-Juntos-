@@ -115,7 +115,7 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
             <span className="text-xs text-[var(--app-text-muted)] block">
               Mayor puntualidad
             </span>
-            <span className="font-display text-base font-bold text-amber-700 dark:text-amber-300 block truncate mt-0.5">
+            <span className="font-display text-base font-bold text-amber-700 dark:text-amber-300 block leading-snug break-words mt-0.5">
               {topPerformer && topPerformer.completedCount > 0
                 ? topPerformer.member
                 : 'Aún sin entregas'}
@@ -171,7 +171,7 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
                     </span>
                     <StudentAvatar name={item.member} size="md" />
                     <div className="min-w-0">
-                      <span className="font-display text-sm font-semibold text-[var(--app-text)] block truncate">
+                      <span className="font-display text-sm font-semibold text-[var(--app-text)] block leading-snug break-words">
                         {item.member}
                       </span>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--app-text-muted)]">
@@ -191,7 +191,7 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
                   </div>
 
                   {/* Métricas clave alineadas */}
-                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-3 sm:gap-5 pl-8 sm:pl-0">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-3 sm:gap-5">
                     <div>
                       <span className="text-[11px] text-[var(--app-text-muted)] block">
                         Entregas antes
@@ -221,7 +221,7 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
                 </div>
 
                 {/* Barra de entregas anticipadas */}
-                <div className="pl-8 space-y-1.5">
+                <div className="pl-0 sm:pl-8 space-y-1.5">
                   <div className="w-full h-1.5 bg-[var(--app-border)] rounded-full overflow-hidden">
                     <div
                       style={{ width: `${item.earlyDeliveryPct}%` }}
@@ -236,9 +236,9 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
                   </div>
 
                   {item.latestTeacherComment && (
-                    <p className="text-xs text-[var(--app-text-secondary)] flex items-start gap-1.5 pt-0.5">
+                    <p className="text-xs text-[var(--app-text-secondary)] flex items-start gap-1.5 pt-0.5 break-words">
                       <Star className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
-                      <span>
+                      <span className="min-w-0 break-words">
                         <strong className="text-[var(--app-text)] font-medium">
                           Comentario del profesor:
                         </strong>{' '}
@@ -290,14 +290,14 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
                   className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <h3 className="font-display text-sm font-semibold text-[var(--app-text)] truncate">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <h3 className="font-display text-sm font-semibold text-[var(--app-text)] leading-snug break-words">
                         {task.title}
                       </h3>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--app-text-muted)] pl-6">
-                      <span className="text-[var(--app-text-secondary)]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--app-text-muted)] pl-0 sm:pl-6">
+                      <span className="text-[var(--app-text-secondary)] break-words">
                         {task.assignee}
                       </span>
                       <span aria-hidden="true">·</span>
@@ -309,13 +309,13 @@ export const PerformancePanel: React.FC<PerformancePanelProps> = ({
                       </span>
                     </div>
                     {task.teacherComment && (
-                      <p className="text-xs text-[var(--app-text-secondary)] pl-6 italic">
+                      <p className="text-xs text-[var(--app-text-secondary)] pl-0 sm:pl-6 italic break-words">
                         “{task.teacherComment}”
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pl-6 sm:pl-0 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 sm:shrink-0">
                     {hasGrade && gradeMeta ? (
                       <div className="text-left sm:text-right">
                         <span

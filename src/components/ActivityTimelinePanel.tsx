@@ -110,7 +110,7 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
           <span className="font-mono text-sm font-bold text-[var(--app-text)] tabular-nums block">
             {formatExactDateTime(activeGroup.createdAt)}
           </span>
-          <span className="text-[11px] text-[var(--app-text-muted)] block truncate">
+          <span className="text-[11px] text-[var(--app-text-muted)] block break-words">
             Creado por {activeGroup.creatorName || activeGroup.members[0]}
           </span>
         </div>
@@ -176,7 +176,7 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                 role="tab"
                 aria-selected={filter === tab.id}
                 onClick={() => setFilter(tab.id)}
-                className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-w-0 min-h-[38px] sm:min-h-[32px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold text-center leading-tight transition-colors cursor-pointer ${
                   filter === tab.id
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)]'
                     : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)] border border-transparent'
@@ -206,13 +206,13 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="font-display text-sm font-semibold text-[var(--app-text)] leading-snug">
+                      <h3 className="font-display text-sm font-semibold text-[var(--app-text)] leading-snug break-words">
                         {task.title}
                       </h3>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--app-text-muted)] mt-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--app-text-muted)] mt-1">
                         <span className="inline-flex items-center gap-1.5 text-[var(--app-text-secondary)]">
                           <StudentAvatar name={task.assignee} size="xs" />
-                          <span>{task.assignee}</span>
+                          <span className="break-words">{task.assignee}</span>
                         </span>
                         <span aria-hidden="true">·</span>
                         <span
@@ -234,7 +234,7 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
 
                   {/* Tiempos exactos de inicio y finalización */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                    <div className="px-3 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
                       <span className="text-[var(--app-text-muted)]">
                         En desarrollo desde
                       </span>
@@ -247,7 +247,7 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="px-3 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 rounded-[var(--card-radius)] bg-[var(--app-card)] border border-[var(--app-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
                       <span className="text-[var(--app-text-muted)]">
                         Terminado el
                       </span>
@@ -299,12 +299,12 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
             {activityEntries.map((entry) => (
               <div
                 key={entry.id}
-                className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3 text-xs"
+                className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-3 text-xs"
               >
                 <div className="flex items-start gap-2.5 min-w-0">
                   <div className="mt-0.5">{getEventIcon(entry.type)}</div>
                   <div className="min-w-0">
-                    <p className="text-[var(--app-text-secondary)] leading-snug">
+                    <p className="text-[var(--app-text-secondary)] leading-snug break-words">
                       <strong className="text-[var(--app-text)] font-semibold">
                         {entry.actorName}
                       </strong>{' '}
@@ -312,7 +312,7 @@ export const ActivityTimelinePanel: React.FC<ActivityTimelinePanelProps> = ({
                     </p>
                   </div>
                 </div>
-                <span className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums whitespace-nowrap shrink-0">
+                <span className="font-mono text-[11px] text-[var(--app-text-muted)] tabular-nums whitespace-nowrap shrink-0 pl-6 sm:pl-0">
                   {formatExactDateTime(entry.timestamp)}
                 </span>
               </div>

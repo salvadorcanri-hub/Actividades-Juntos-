@@ -112,13 +112,13 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({
             exit={{ opacity: 0, y: 4, scale: 0.97 }}
             transition={{ duration: 0.15 }}
             data-testid="notifications-popover"
-            className={`absolute top-full mt-2 z-50 w-[min(90vw,22rem)] rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl overflow-hidden ${
-              align === 'right' ? 'right-0' : 'left-0'
+            className={`fixed inset-x-3 top-[68px] sm:inset-x-auto sm:top-full sm:mt-2 sm:absolute z-50 w-auto sm:w-[22rem] max-w-[calc(100vw-1.5rem)] rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl overflow-hidden ${
+              align === 'right' ? 'sm:right-0' : 'sm:left-0'
             }`}
           >
-            <div className="px-4 py-3 border-b border-[var(--app-border)] flex items-center justify-between gap-2 bg-[var(--app-sidebar)]">
-              <div>
-                <h3 className="font-display text-xs font-bold text-[var(--app-text)]">
+            <div className="px-4 py-3 border-b border-[var(--app-border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--app-sidebar)]">
+              <div className="min-w-0">
+                <h3 className="font-display text-xs font-bold text-[var(--app-text)] leading-snug">
                   Avisos de tus proyectos
                 </h3>
                 <p className="text-[11px] text-[var(--app-text-muted)]">
@@ -132,7 +132,7 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({
                   type="button"
                   onClick={onMarkAllRead}
                   data-testid="notifications-mark-read-btn"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer shrink-0"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
                   <span>Marcar leídas</span>
@@ -140,7 +140,7 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({
               )}
             </div>
 
-            <div className="max-h-[60vh] overflow-y-auto divide-y divide-[var(--app-border)]">
+            <div className="max-h-[68vh] sm:max-h-[60vh] overflow-y-auto divide-y divide-[var(--app-border)]">
               {notifications.length === 0 ? (
                 <div className="p-6 text-center space-y-1.5">
                   <Bell className="w-5 h-5 text-[var(--app-text-muted)] mx-auto opacity-60" />
@@ -159,15 +159,15 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({
                         onSelectNotification(item);
                         setIsOpen(false);
                       }}
-                      className={`w-full text-left px-4 py-3 flex items-start gap-2.5 transition-colors cursor-pointer hover:bg-[var(--app-card-hover)] ${
+                      className={`w-full text-left px-3.5 sm:px-4 py-3 flex items-start gap-2.5 transition-colors cursor-pointer hover:bg-[var(--app-card-hover)] ${
                         isUnread ? 'bg-[var(--accent-soft)]/50' : ''
                       }`}
                     >
                       {renderIcon(item.type)}
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
                           <span
-                            className={`text-xs font-semibold truncate ${
+                            className={`text-xs font-semibold leading-snug break-words min-w-0 ${
                               item.type === 'rejected'
                                 ? 'text-rose-700 dark:text-rose-200'
                                 : 'text-[var(--app-text)]'
@@ -176,17 +176,17 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({
                             {item.title}
                           </span>
                           {isUnread && (
-                            <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                            <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0 mt-1" />
                           )}
                         </div>
-                        <p className="text-[11px] text-[var(--app-text-muted)] line-clamp-2 leading-relaxed">
+                        <p className="text-[11px] text-[var(--app-text-muted)] line-clamp-3 leading-relaxed break-words">
                           {item.body}
                         </p>
-                        <div className="flex items-center gap-2 text-[10px] text-[var(--app-text-muted)] pt-0.5">
-                          <span className="truncate font-medium text-[var(--app-text-secondary)]">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[var(--app-text-muted)] pt-0.5">
+                          <span className="font-medium text-[var(--app-text-secondary)] break-words">
                             {item.groupName}
                           </span>
-                          <span>·</span>
+                          <span aria-hidden="true">·</span>
                           <span className="font-mono shrink-0">
                             {formatExactDateTime(item.timestamp)}
                           </span>

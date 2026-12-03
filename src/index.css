@@ -224,10 +224,17 @@
 
   html {
     font-size: 16px;
+    overflow-x: clip;
   }
 
   html[data-font-scale="large"] {
     font-size: 17.25px;
+  }
+
+  @media (max-width: 420px) {
+    html[data-font-scale="large"] {
+      font-size: 16.5px;
+    }
   }
 
   body {
@@ -235,6 +242,7 @@
     background-color: var(--app-canvas);
     color: var(--app-text);
     letter-spacing: 0.005em;
+    overflow-x: clip;
     transition: background-color 180ms ease, color 180ms ease;
   }
 

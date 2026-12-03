@@ -193,7 +193,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   return (
     <div
       data-testid="auth-screen"
-      className="min-h-screen w-full bg-[var(--app-canvas)] text-[var(--app-text)] flex flex-col items-center justify-center p-4 sm:p-6 lg:p-10 relative isolate overflow-x-hidden transition-colors"
+      className="min-h-screen w-full bg-[var(--app-canvas)] text-[var(--app-text)] flex flex-col items-center justify-center p-3 sm:p-6 lg:p-10 relative isolate overflow-x-hidden transition-colors"
     >
       <AmbientBackground />
 
@@ -206,7 +206,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Columna Izquierda: Presentación Visual (debajo del formulario en celular) */}
         <section
           aria-label="Presentación de Actividades Juntos"
-          className="order-2 lg:order-1 lg:col-span-5 bg-[var(--app-sidebar)] border-t lg:border-t-0 lg:border-r border-[var(--app-border)] p-6 sm:p-7 flex flex-col justify-between gap-6"
+          className="order-2 lg:order-1 lg:col-span-5 bg-[var(--app-sidebar)] border-t lg:border-t-0 lg:border-r border-[var(--app-border)] p-4 sm:p-7 flex flex-col justify-between gap-5 sm:gap-6"
         >
           <div className="space-y-5">
             {/* Marca */}
@@ -281,18 +281,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Columna Derecha: Iniciar Sesión / Crear Cuenta + Google (primero en celular) */}
         <section
           aria-label="Acceso estudiantil"
-          className="order-1 lg:order-2 lg:col-span-7 p-6 sm:p-8 flex flex-col justify-center gap-5"
+          className="order-1 lg:order-2 lg:col-span-7 p-4 sm:p-8 flex flex-col justify-center gap-4 sm:gap-5"
         >
           {/* Marca compacta visible arriba en celular */}
           <div className="flex lg:hidden items-center gap-2.5 pb-2 border-b border-[var(--app-border)]">
             <div className="w-9 h-9 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-text)] shrink-0">
               <FolderKanban className="w-4 h-4" />
             </div>
-            <div>
-              <span className="font-display text-sm font-bold tracking-tight text-[var(--app-text)] block">
+            <div className="min-w-0">
+              <span className="font-display text-sm font-bold tracking-tight text-[var(--app-text)] block truncate">
                 Actividades Juntos
               </span>
-              <span className="text-[11px] text-[var(--app-text-muted)] block">
+              <span className="text-[11px] text-[var(--app-text-muted)] block truncate">
                 Proyectos escolares en equipo
               </span>
             </div>
@@ -304,26 +304,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               type="button"
               data-testid="auth-tab-login"
               onClick={() => switchMode('login')}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-[42px] px-2 sm:px-3 py-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'login'
                   ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)] shadow-sm'
                   : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
               }`}
             >
-              <LogIn className="w-3.5 h-3.5" />
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
               <span>Iniciar sesión</span>
             </button>
             <button
               type="button"
               data-testid="auth-tab-register"
               onClick={() => switchMode('register')}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-[42px] px-2 sm:px-3 py-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 mode === 'register'
                   ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)] shadow-sm'
                   : 'text-[var(--app-text-secondary)] hover:text-[var(--app-text)]'
               }`}
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span>Crear cuenta</span>
             </button>
           </div>
@@ -353,7 +353,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 className="p-3.5 rounded-[var(--card-radius)] bg-rose-500/10 border border-rose-500/35 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-200"
               >
                 <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <span>{visibleError}</span>
+                <span className="min-w-0 leading-relaxed break-words">{visibleError}</span>
               </motion.div>
             )}
             {!visibleError && infoMessage && (
@@ -366,7 +366,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 className="p-3.5 rounded-[var(--card-radius)] bg-emerald-500/10 border border-emerald-500/35 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-200"
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>{infoMessage}</span>
+                <span className="min-w-0 leading-relaxed break-words">{infoMessage}</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -524,7 +524,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
               {/* Selector de Grado y Sección */}
               <div className="p-3 rounded-[var(--card-radius)] bg-[var(--app-canvas)] border border-[var(--app-border)] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="text-[11px] font-medium text-[var(--app-text-secondary)]">
                     Grado y Sección
                   </span>

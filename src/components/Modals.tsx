@@ -210,7 +210,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-new-group-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -219,7 +219,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
             transition={{ duration: 0.18 }}
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FolderPlus className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
@@ -239,7 +239,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               {error && (
                 <div
                   role="alert"
@@ -339,7 +339,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
 
                 {onLookupMemberByEmail && (
                   <div className="flex gap-2">
-                    <div className="relative flex-1">
+                    <div className="relative flex-1 min-w-0">
                       <Mail className="w-3.5 h-3.5 text-[var(--app-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="group-member-input"
@@ -357,14 +357,14 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                           }
                         }}
                         placeholder="Correo del compañero (opcional)..."
-                        className="w-full pl-8 pr-3 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                        className="w-full min-h-[40px] pl-8 pr-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                       />
                     </div>
                     <button
                       type="button"
                       disabled={isLookingUp || !emailInput.trim()}
                       onClick={handleAddVerifiedMember}
-                      className="px-3 py-2 text-xs font-medium bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] text-[var(--app-text)] rounded-[var(--card-radius)] transition-colors shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                      className="min-h-[40px] px-3 py-2 text-xs font-medium bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] text-[var(--app-text)] rounded-[var(--card-radius)] transition-colors shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
                     >
                       {isLookingUp ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -488,7 +488,7 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-join-code-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -497,7 +497,7 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
             transition={{ duration: 0.18 }}
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
@@ -517,7 +517,7 @@ export const JoinGroupByCodeModal: React.FC<JoinGroupByCodeModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Escribe el código que te compartió el creador del grupo para sumarte en tiempo real a sus tareas, cronología y entregas.
               </p>
@@ -668,7 +668,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-new-task-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -677,7 +677,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             transition={{ duration: 0.18 }}
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ClipboardPlus className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
@@ -697,7 +697,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               {error && (
                 <div
                   role="alert"
@@ -729,7 +729,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label
                     htmlFor="task-assignee-select"
@@ -741,7 +741,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     id="task-assignee-select"
                     value={assignee}
                     onChange={(e) => setAssignee(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    className="w-full min-h-[40px] px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)]"
                   >
                     {members.map((m) => (
                       <option key={m} value={m}>
@@ -763,7 +763,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     type="date"
                     value={dueDate}
                     onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
+                    className="w-full min-h-[40px] px-2.5 py-2 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] focus:outline-none focus:border-[var(--accent-primary)] font-mono"
                   />
                 </div>
               </div>
@@ -790,12 +790,12 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                       }
                     }}
                     placeholder="Ej. Buscar 3 fuentes..."
-                    className="flex-1 px-3 py-1.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    className="min-w-0 flex-1 min-h-[40px] px-3 py-1.5 text-xs bg-[var(--app-input)] border border-[var(--app-border-strong)] rounded-[var(--card-radius)] text-[var(--app-text)] placeholder:text-[var(--app-text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <button
                     type="button"
                     onClick={handleAddSubtaskItem}
-                    className="px-3 py-1.5 text-xs font-medium bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] text-[var(--app-text)] rounded-[var(--card-radius)] cursor-pointer shrink-0"
+                    className="min-h-[40px] px-3 py-1.5 text-xs font-medium bg-[var(--app-card)] hover:bg-[var(--app-card-hover)] border border-[var(--app-border)] text-[var(--app-text)] rounded-[var(--card-radius)] cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     + Paso
                   </button>
@@ -806,15 +806,15 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     {subtasks.map((st, idx) => (
                       <li
                         key={idx}
-                        className="flex items-center justify-between px-2.5 py-1 text-xs bg-[var(--app-canvas)] rounded-[var(--card-radius)] border border-[var(--app-border)] text-[var(--app-text-secondary)]"
+                        className="flex items-start justify-between gap-2 px-2.5 py-1.5 text-xs bg-[var(--app-canvas)] rounded-[var(--card-radius)] border border-[var(--app-border)] text-[var(--app-text-secondary)]"
                       >
-                        <span>• {st}</span>
+                        <span className="min-w-0 break-words leading-snug">• {st}</span>
                         <button
                           type="button"
                           onClick={() =>
                             setSubtasks(subtasks.filter((_, i) => i !== idx))
                           }
-                          className="text-[var(--app-text-muted)] hover:text-rose-500 cursor-pointer"
+                          className="text-[var(--app-text-muted)] hover:text-rose-500 cursor-pointer shrink-0"
                         >
                           ✕
                         </button>
@@ -925,7 +925,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-add-resource-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -934,7 +934,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
             transition={{ duration: 0.18 }}
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BookmarkPlus className="w-4 h-4 text-[var(--accent-text)]" />
                 <h2
@@ -954,7 +954,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               {error && (
                 <div
                   role="alert"
@@ -1131,7 +1131,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
           aria-modal="true"
           aria-labelledby="modal-anti-paseos-title"
           aria-describedby="modal-anti-paseos-desc"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1141,7 +1141,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-amber-500/50 shadow-2xl"
           >
             <div
-              className={`px-5 py-4 border-b flex items-center justify-between ${
+              className={`px-4 py-3.5 sm:px-5 sm:py-4 border-b flex items-center justify-between gap-2 ${
                 isBlockedAlert
                   ? 'bg-amber-500/12 border-amber-500/30'
                   : 'border-[var(--app-border)]'
@@ -1176,7 +1176,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
 
             <form
               onSubmit={(e) => handleSubmit(e, isBlockedAlert && isCreator)}
-              className="p-5 space-y-4"
+              className="p-4 sm:p-5 space-y-4"
             >
               {isBlockedAlert ? (
                 <div
@@ -1235,7 +1235,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
               {/* Revisión exclusiva del Creador del Grupo (#3 y #7) */}
               {isCreator ? (
                 <div className="p-3.5 rounded-[var(--card-radius)] bg-[var(--app-canvas)] border border-[var(--app-border)] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-xs font-medium text-[var(--app-text)]">
                       Revisión del creador
                     </span>
@@ -1247,7 +1247,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setReviewStatus('verificada')}
-                      className={`min-h-[40px] py-1.5 px-2 rounded-[var(--card-radius)] text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      className={`min-h-[44px] sm:min-h-[40px] py-1.5 px-1.5 sm:px-2 rounded-[var(--card-radius)] text-[11px] font-semibold leading-tight text-center flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer ${
                         reviewStatus === 'verificada'
                           ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950'
                           : 'bg-[var(--app-card)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
@@ -1259,7 +1259,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setReviewStatus('pendiente')}
-                      className={`min-h-[40px] py-1.5 px-2 rounded-[var(--card-radius)] text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      className={`min-h-[44px] sm:min-h-[40px] py-1.5 px-1.5 sm:px-2 rounded-[var(--card-radius)] text-[11px] font-semibold leading-tight text-center flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer ${
                         reviewStatus === 'pendiente'
                           ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
                           : 'bg-[var(--app-card)] text-[var(--app-text-secondary)] hover:text-[var(--app-text)] border border-[var(--app-border)]'
@@ -1271,7 +1271,7 @@ export const EvidenceAlertModal: React.FC<EvidenceAlertModalProps> = ({
                       type="button"
                       onClick={() => setReviewStatus('rechazada')}
                       data-testid="review-status-reject-btn"
-                      className={`min-h-[40px] py-1.5 px-2 rounded-[var(--card-radius)] text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      className={`min-h-[44px] sm:min-h-[40px] py-1.5 px-1.5 sm:px-2 rounded-[var(--card-radius)] text-[11px] font-semibold leading-tight text-center flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-all cursor-pointer ${
                         reviewStatus === 'rechazada' ||
                         reviewStatus === 'observada'
                           ? 'bg-rose-600 text-white'
@@ -1463,7 +1463,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-edit-task-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1473,12 +1473,12 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
             data-testid="edit-task-modal"
             className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Pencil className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-edit-task-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   Corregir Tarea Enviada
                 </h2>
@@ -1493,7 +1493,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               {isTaskRejected(task) && (
                 <div className="p-3 rounded-[var(--card-radius)] bg-rose-500/12 border border-rose-500/40 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
                   <strong className="block text-rose-800 dark:text-rose-100">
@@ -1641,7 +1641,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
             {/* Historial privado de cambios (#4) */}
             <div
               data-testid="private-edit-history-panel"
-              className="px-5 pb-5 pt-4 border-t border-[var(--app-border)] bg-[var(--app-canvas)] space-y-3"
+              className="px-4 pb-4 pt-3.5 sm:px-5 sm:pb-5 sm:pt-4 border-t border-[var(--app-border)] bg-[var(--app-canvas)] space-y-3"
             >
               <div className="flex items-start gap-2">
                 <Lock className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0 mt-0.5" />
@@ -1657,7 +1657,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
               </div>
 
               {visibleHistory.length === 0 ? (
-                <p className="text-[11px] text-[var(--app-text-muted)] pl-5">
+                <p className="text-[11px] text-[var(--app-text-muted)] pl-0 sm:pl-5">
                   Aún no hay modificaciones registradas aquí. Cada corrección
                   guardará la fecha y hora exacta.
                 </p>
@@ -1669,7 +1669,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                       className="p-2.5 rounded-[var(--card-radius)] bg-[var(--app-surface)] border border-[var(--app-border)] space-y-1.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                        <span className="font-semibold text-[var(--app-text)]">
+                        <span className="font-semibold text-[var(--app-text)] break-words">
                           {rec.editorName}
                         </span>
                         <span className="font-mono tabular-nums text-[var(--accent-text)]">
@@ -1678,7 +1678,7 @@ export const EditTaskModal: React.FC<EditTaskModalProps> = ({
                       </div>
                       <ul className="space-y-1 text-[11px] text-[var(--app-text-muted)]">
                         {rec.changes.map((c, idx) => (
-                          <li key={idx} className="leading-snug break-all">
+                          <li key={idx} className="leading-snug [overflow-wrap:anywhere] break-words">
                             <span className="text-[var(--app-text-secondary)] font-medium">
                               {c.field}:
                             </span>{' '}
@@ -1753,7 +1753,7 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-coordinator-note-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1763,12 +1763,12 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
             data-testid="coordinator-note-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <MessageSquarePlus className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-coordinator-note-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   Nota para {task.assignee}
                 </h2>
@@ -1783,7 +1783,7 @@ export const CoordinatorNoteModal: React.FC<CoordinatorNoteModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Deja una indicación directa en{' '}
                 <strong className="text-[var(--app-text)]">
@@ -1931,7 +1931,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-teacher-grade-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1941,12 +1941,12 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
             data-testid="teacher-grade-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <h2
                   id="modal-teacher-grade-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   Calificación del Profesor
                 </h2>
@@ -1961,7 +1961,7 @@ export const TeacherGradeModal: React.FC<TeacherGradeModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Registra la nota que dejó el profesor a{' '}
                 <strong className="text-[var(--app-text)]">{task.assignee}</strong> por{' '}
@@ -2093,7 +2093,7 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
           aria-modal="true"
           aria-labelledby="modal-dissolve-group-title"
           aria-describedby="modal-dissolve-group-desc"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2103,12 +2103,12 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
             data-testid="dissolve-group-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-rose-500/50 shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-rose-500/25 bg-rose-500/12 flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-rose-500/25 bg-rose-500/12 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
                 <h2
                   id="modal-dissolve-group-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   ¿Disolver este grupo?
                 </h2>
@@ -2124,7 +2124,7 @@ export const DissolveGroupModal: React.FC<DissolveGroupModalProps> = ({
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4">
               <p
                 id="modal-dissolve-group-desc"
                 className="text-xs text-[var(--app-text-secondary)] leading-relaxed"
@@ -2242,7 +2242,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-profile-setup-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2252,12 +2252,12 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             data-testid="profile-setup-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <GraduationCap className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-profile-setup-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   {isRequired ? 'Completa tu perfil escolar' : 'Editar perfil'}
                 </h2>
@@ -2274,7 +2274,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
               )}
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                 Elige cómo te verán tus compañeros en el tablero y selecciona tu grado y sección.
               </p>
@@ -2466,7 +2466,7 @@ export const EditGroupModal: React.FC<EditGroupModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-edit-group-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2476,12 +2476,12 @@ export const EditGroupModal: React.FC<EditGroupModalProps> = ({
             data-testid="edit-group-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--app-border-strong)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Pencil className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <h2
                   id="modal-edit-group-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   Editar datos del grupo
                 </h2>
@@ -2496,7 +2496,7 @@ export const EditGroupModal: React.FC<EditGroupModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
               {error && (
                 <div
                   role="alert"
@@ -2630,7 +2630,7 @@ export const LeaveGroupModal: React.FC<LeaveGroupModalProps> = ({
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="modal-leave-group-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2640,7 +2640,7 @@ export const LeaveGroupModal: React.FC<LeaveGroupModalProps> = ({
             data-testid="leave-group-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-amber-500/45 shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-amber-500/25 bg-amber-500/12 flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-amber-500/25 bg-amber-500/12 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <LogOut className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <h2
@@ -2661,7 +2661,7 @@ export const LeaveGroupModal: React.FC<LeaveGroupModalProps> = ({
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4">
               <p className="text-xs text-[var(--app-text-secondary)] leading-relaxed">
                 Dejarás de tener acceso al tablero y las tareas de{' '}
                 <strong className="text-[var(--app-text)]">&ldquo;{groupName}&rdquo;</strong>.
@@ -2740,7 +2740,7 @@ export const TransferCreatorModal: React.FC<TransferCreatorModalProps> = ({
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="modal-transfer-creator-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-xs"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -2750,12 +2750,12 @@ export const TransferCreatorModal: React.FC<TransferCreatorModalProps> = ({
             data-testid="transfer-creator-modal"
             className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--panel-radius)] bg-[var(--app-surface-elevated)] border border-[var(--accent-border)] shadow-2xl"
           >
-            <div className="px-5 py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <h2
                   id="modal-transfer-creator-title"
-                  className="font-display text-base font-bold text-[var(--app-text)] truncate"
+                  className="font-display text-sm sm:text-base font-bold text-[var(--app-text)] leading-tight break-words"
                 >
                   Transferir rol de creador
                 </h2>
@@ -2771,7 +2771,7 @@ export const TransferCreatorModal: React.FC<TransferCreatorModalProps> = ({
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4">
               {eligibleMembers.length === 0 ? (
                 <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                   Todavía no hay otro compañero con cuenta verificada dentro de{' '}
